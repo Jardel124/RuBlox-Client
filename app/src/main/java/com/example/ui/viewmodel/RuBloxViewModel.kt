@@ -1722,7 +1722,10 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
             // Stage 1: Download place file (.rbxl / .rbxlx)
             _uiState.update { st ->
                 st.activeWorld?.let { w ->
-                    st.copy(activeWorld = w.copy(loadingProgressText = "Baixando mapa da experiência (.rbxl)..."))
+                    st.copy(activeWorld = w.copy(
+                        loadingProgressText = "Baixando mapa da experiência (.rbxl)...",
+                        loadingProgressFraction = 0.35f,
+                    ))
                 } ?: st
             }
             val placeBytes = avatarRepo.fetchPlaceFileBytes(game.rootPlaceId, activeSession?.cookieValue)
@@ -1731,7 +1734,10 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
             // Stage 2: Load assets / character visuals
             _uiState.update { st ->
                 st.activeWorld?.let { w ->
-                    st.copy(activeWorld = w.copy(loadingProgressText = "Carregando avatares e texturas..."))
+                    st.copy(activeWorld = w.copy(
+                        loadingProgressText = "Carregando avatares e texturas...",
+                        loadingProgressFraction = 0.68f,
+                    ))
                 } ?: st
             }
             val freshVisuals = if (ed.visualAssets.accessorySpecs.isEmpty() && draftCfg.wearingAssets.isNotEmpty()) {
@@ -1763,6 +1769,7 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                     activeWorld = active.copy(
                         isLoadingWorld = false,
                         loadingProgressText = "Pronto!",
+                        loadingProgressFraction = 1f,
                         worldScene = finalScene,
                         rigModel = updatedRig,
                         publicServers = fetchedServers ?: active.publicServers,
@@ -1816,7 +1823,7 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
             st.copy(
                 activeWorld = st.activeWorld?.copy(
                     isConnectingServer = true,
-                    connectedJobId = jobId,
+                    connectedJobId = null,
                     serverProbeResult = null,
                 )
             )
@@ -1824,9 +1831,13 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         worldServerJob = viewModelScope.launch {
             val probe = avatarRepo.probeGameJoin(active.game.rootPlaceId, activeSession?.cookieValue, jobId)
             _uiState.update { st ->
+                val ticket = probe as? GameJoinProbeResult.TicketIssued
+                val udp = ticket?.udpProbe
+                val canEnterSession = ticket != null &&
+                    (udp?.pongReceived == true || udp?.handshakeReplyReceived == true)
                 val resolvedJobId = when {
-                    !jobId.isNullOrBlank() -> jobId
-                    probe is GameJoinProbeResult.TicketIssued && probe.hasJobId -> "Auto"
+                    canEnterSession && !jobId.isNullOrBlank() -> jobId
+                    canEnterSession && ticket?.hasJobId == true -> "Auto"
                     else -> null
                 }
                 st.copy(

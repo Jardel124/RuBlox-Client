@@ -231,6 +231,7 @@ data class RuBloxWorldSession(
     val renderSettings: WorldRenderSettings = WorldRenderSettings(),
     val serverPlayers: List<ServerPlayerInfo> = emptyList(),
     val loadingProgressText: String = "Conectando ao servidor...",
+    val loadingProgressFraction: Float = 0.05f,
 )
 
 data class RuBloxUiState(

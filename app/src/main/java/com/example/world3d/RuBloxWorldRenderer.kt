@@ -312,6 +312,10 @@ class RuBloxWorldRenderer(
         // 1. Draw Opaque World Parts
         for (block in gpuWorldBlocks) {
             if (block.alpha < 0.98f) continue
+            val dx = block.part.px - step.avatarX
+            val dz = block.part.pz - step.avatarZ
+            val drawDistance = if (activeSettings.graphicsQuality <= 4) 110f else 180f
+            if (dx * dx + dz * dz > drawDistance * drawDistance) continue
             drawWorldBlock(block)
         }
 
@@ -378,6 +382,9 @@ class RuBloxWorldRenderer(
             }
             for (block in gpuWorldBlocks) {
                 if (block.alpha >= 0.98f) continue
+                val dx = block.part.px - step.avatarX
+                val dz = block.part.pz - step.avatarZ
+                if (dx * dx + dz * dz > 180f * 180f) continue
                 drawWorldBlock(block)
             }
             GLES20.glDepthMask(true)

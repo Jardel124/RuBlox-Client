@@ -95,9 +95,6 @@ fun RuBloxEscMenuOverlay(
     onExit: () -> Unit,
 ) {
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
-    var showResetConfirm by remember { mutableStateOf(false) }
-    var showLeaveConfirm by remember { mutableStateOf(false) }
-
     val backdropInteraction = remember { MutableInteractionSource() }
     val panelInteraction = remember { MutableInteractionSource() }
 
@@ -262,106 +259,8 @@ fun RuBloxEscMenuOverlay(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // Reset character button
-                        OutlinedButton(
-                            onClick = { showResetConfirm = true },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("esc_reset_btn"),
-                        ) {
-                            Text(
-                                text = "Redefinir",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                        }
-
-                        // Leave game button
-                        Button(
-                            onClick = { showLeaveConfirm = true },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = Color.White,
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("esc_leave_btn"),
-                        ) {
-                            Text(
-                                text = "Sair",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                        }
-                    }
                 }
             }
-        }
-
-        // Reset Character Confirmation Dialog
-        if (showResetConfirm) {
-            AlertDialog(
-                onDismissRequest = { showResetConfirm = false },
-                containerColor = Color(0xFF222630),
-                titleContentColor = Color.White,
-                textContentColor = Color.White.copy(alpha = 0.85f),
-                title = { Text("Redefinir Personagem?") },
-                text = { Text("Tem certeza de que deseja redefinir o seu personagem? Você renascerá no ponto de spawn.") },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showResetConfirm = false
-                            onRespawn()
-                            onClose()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.testTag("esc_confirm_reset_btn"),
-                    ) {
-                        Text("Redefinir")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showResetConfirm = false }) {
-                        Text("Cancelar", color = Color.White)
-                    }
-                },
-            )
-        }
-
-        // Leave Game Confirmation Dialog
-        if (showLeaveConfirm) {
-            AlertDialog(
-                onDismissRequest = { showLeaveConfirm = false },
-                containerColor = Color(0xFF222630),
-                titleContentColor = Color.White,
-                textContentColor = Color.White.copy(alpha = 0.85f),
-                title = { Text("Sair da Experiência?") },
-                text = { Text("Tem certeza de que deseja sair da experiência e retornar para a tela inicial?") },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showLeaveConfirm = false
-                            onExit()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.testTag("esc_confirm_leave_btn"),
-                    ) {
-                        Text("Sair")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showLeaveConfirm = false }) {
-                        Text("Cancelar", color = Color.White)
-                    }
-                },
-            )
         }
     }
 }

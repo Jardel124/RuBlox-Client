@@ -297,6 +297,8 @@ class WorldAndAnimatorTest {
             )
         )
         assertTrue(themed.parts.size >= 15)
+        assertTrue(themed.parts.none { it.name.contains("Platform", ignoreCase = true) })
+        assertTrue(themed.parts.none { it.name.contains("Obby", ignoreCase = true) })
 
         val engine = RuBloxWorldEngine(themed, initialRigType = AvatarType.R15)
         // Walk forward past SpawnLocation onto Baseplate -> avatar advances along -Z and settles in grounded RUN

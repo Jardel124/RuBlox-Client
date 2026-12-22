@@ -21,7 +21,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 object UpdateConfig {
-    const val CURRENT_VERSION = "0.0.2.1"
+    const val CURRENT_VERSION = "0.0.2.2"
     /**
      * Official RuBlox-Client GitHub repository for release update checks.
      * Users can still override this in Perfil → Atualizações.

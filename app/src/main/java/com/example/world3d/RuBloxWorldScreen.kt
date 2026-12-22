@@ -320,69 +320,9 @@ fun RuBloxWorldScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.62f),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    IconButton(
-                        onClick = { renderer.requestRespawn() },
-                        modifier = Modifier.testTag("world_respawn_btn"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = stringResource(R.string.world_respawn),
-                            tint = Color.White,
-                        )
-                    }
-                }
-                Surface(
-                    color = Color.Black.copy(alpha = 0.62f),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    IconButton(
-                        onClick = onExit,
-                        modifier = Modifier.testTag("world_exit_btn"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = stringResource(R.string.world_exit),
-                            tint = Color.White,
-                        )
-                    }
-                }
-            }
         }
 
-        if (session.isLoadingWorld) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .safeDrawingPadding()
-                    .padding(top = 66.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.world_loading_scene),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                    )
-                }
-            }
-        }
-
-        // Emote & rbxassetid strip above Jump button
+        // Essential movement controls only
         Column(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -391,104 +331,6 @@ fun RuBloxWorldScreen(
                 .safeDrawingPadding()
                 .padding(end = 18.dp, bottom = 18.dp),
         ) {
-            session.emoteError?.let { err ->
-                Surface(
-                    color = Color.Black.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-            }
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp),
-            ) {
-                items(presets, key = { it.rbxAssetId }) { preset ->
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.62f),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onPlayPresetEmote(preset) }
-                            .testTag("world_emote_${preset.label}"),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                text = preset.label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable { showRbxAssetDialog = true }
-                            .testTag("world_rbx_anim_btn"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        ) {
-                            Icon(Icons.Outlined.Animation, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "rbxassetid://",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
-                if (session.customEmoteSequence != null) {
-                    item {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.62f),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    onStopEmote()
-                                    renderer.triggerEmote(null, session.emoteTriggerToken + 1)
-                                }
-                                .testTag("world_stop_emote_btn"),
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Stop,
-                                    contentDescription = "Parar emote",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Roblox-style circular Jump button (68.dp touch target)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -519,6 +361,15 @@ fun RuBloxWorldScreen(
                 .safeDrawingPadding()
                 .padding(start = 20.dp, bottom = 20.dp),
         )
+
+        if (session.isLoadingWorld) {
+            RuBloxWorldLoadingOverlay(
+                game = session.game,
+                progressStatus = session.loadingProgressText,
+                progressFraction = session.loadingProgressFraction,
+                onCancel = onExit,
+            )
+        }
 
         if (showEscMenu) {
             RuBloxEscMenuOverlay(

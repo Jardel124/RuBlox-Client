@@ -41,7 +41,8 @@ data class WorldSceneData(
 
 /**
  * Parses public/uncopylocked Roblox `.rbxlx` XML places into lightweight 3D [WorldPart] geometry
- * for RuBlox's own renderer, or builds an authentic studded Roblox Baseplate + Obby/Arena scene
+ * for RuBlox's own renderer, or builds a real-world-style environment with terrain, roads,
+ * vegetation and buildings when the place XML is private.
  * themed to the selected experience metadata when place binary/XML is private.
  */
 object RobloxPlaceParser {
@@ -266,8 +267,6 @@ object RobloxPlaceParser {
         val genreLower = "${game.genre} ${game.name}".lowercase()
 
         val (skyTop, skyBot, groundArgb, accentA, accentB) = when {
-            genreLower.contains("obby") || genreLower.contains("parkour") || genreLower.contains("tower") ->
-                Palette5(0xFF3E7BD4.toInt(), 0xFFB4D9FA.toInt(), 0xFF5D6570.toInt(), 0xFFFF6D00.toInt(), 0xFF00B8D4.toInt())
             genreLower.contains("horror") || genreLower.contains("scary") || genreLower.contains("doors") ->
                 Palette5(0xFF171C28.toInt(), 0xFF2D3648.toInt(), 0xFF333944.toInt(), 0xFF8E24AA.toInt(), 0xFFE53935.toInt())
             genreLower.contains("Simulator".lowercase()) || genreLower.contains("tycoon") || genreLower.contains("pet") ->
@@ -325,101 +324,28 @@ object RobloxPlaceParser {
             )
         )
 
-        // Classic Obby / Stepping course leading ahead (-Z) from spawn
-        val stepColors = intArrayOf(accentA, 0xFFFFB300.toInt(), 0xFF26C6DA.toInt(), 0xFF66BB6A.toInt(), accentB, 0xFFAB47BC.toInt())
-        var curZ = -10.5f
-        var curY = 1.0f
-        for (i in 0 until 7) {
-            val sideOffset = if (i % 2 == 0) -1.2f else 1.2f
-            val color = stepColors[(i + hash) % stepColors.size]
-            parts.add(
-                WorldPart(
-                    id = "obby_step_$i",
-                    name = "Platform_$i",
-                    px = sideOffset * (if (i < 2) 0f else 1f),
-                    py = curY,
-                    pz = curZ,
-                    sx = 6.2f,
-                    sy = 1.2f,
-                    sz = 5.4f,
-                    argb = color,
-                    isStudded = true,
-                )
-            )
-            curZ -= 7.8f
-            curY += 1.45f
-        }
+        // Real-world style town environment: avenue, plaza, lake, buildings and park.
+        parts.add(WorldPart("avenue", "MainAvenue", 0f, 0.03f, -18f, 14f, 0.12f, 96f, 0xFF5B616B.toInt(), isStudded = false))
+        parts.add(WorldPart("road_cross", "TownCrossroad", 0f, 0.05f, -18f, 96f, 0.14f, 12f, 0xFF555B64.toInt(), isStudded = false))
+        parts.add(WorldPart("sidewalk_w", "WestSidewalk", -9f, 0.12f, -18f, 4f, 0.24f, 96f, 0xFFC5C8CD.toInt(), isStudded = false))
+        parts.add(WorldPart("sidewalk_e", "EastSidewalk", 9f, 0.12f, -18f, 4f, 0.24f, 96f, 0xFFC5C8CD.toInt(), isStudded = false))
+        parts.add(WorldPart("plaza", "TownPlaza", 0f, 0.12f, -24f, 30f, 0.24f, 30f, 0xFFD8DBD8.toInt(), isStudded = false))
+        parts.add(WorldPart("fountain_base", "Fountain", 0f, 0.55f, -24f, 9f, 1.0f, 9f, 0xFFBFC7CA.toInt(), isStudded = false))
+        parts.add(WorldPart("fountain_water", "FountainWater", 0f, 1.08f, -24f, 7.2f, 0.12f, 7.2f, 0xFF55A9D5.toInt(), alpha = 0.82f, isStudded = false))
+        parts.add(WorldPart("fountain_column", "FountainColumn", 0f, 2.2f, -24f, 2f, 3f, 2f, 0xFFE3E5E2.toInt(), isStudded = false))
+        parts.add(WorldPart("lake", "TownLake", -48f, -0.02f, 28f, 38f, 0.18f, 24f, 0xFF4DA5C8.toInt(), alpha = 0.88f, isStudded = false))
+        parts.add(WorldPart("pier", "WaterfrontPier", -48f, 0.42f, 12f, 8f, 0.8f, 30f, 0xFF8A6545.toInt(), isStudded = true))
 
-        // Summit Victory Tower & Archway
-        val summitY = curY + 0.4f
-        parts.add(
-            WorldPart(
-                id = "summit_deck",
-                name = "SummitDeck",
-                px = 0f, py = summitY, pz = curZ - 3.0f,
-                sx = 14f, sy = 1.4f, sz = 14f,
-                argb = 0xFFECEFF4.toInt(),
-                isStudded = true,
-            )
+        val buildingColors = intArrayOf(accentA, accentB, 0xFFE9ECEF.toInt(), 0xFFD7C4A1.toInt())
+        val buildings = listOf(
+            Triple(-30f, -18f, 14f), Triple(-30f, -42f, 11f),
+            Triple(30f, -18f, 15f), Triple(30f, -44f, 12f),
         )
-        parts.add(
-            WorldPart(
-                id = "arch_left",
-                name = "ArchPillarL",
-                px = -5.2f, py = summitY + 4.7f, pz = curZ - 8.2f,
-                sx = 1.8f, sy = 8.0f, sz = 1.8f,
-                argb = accentA,
-                isStudded = true,
-            )
-        )
-        parts.add(
-            WorldPart(
-                id = "arch_right",
-                name = "ArchPillarR",
-                px = 5.2f, py = summitY + 4.7f, pz = curZ - 8.2f,
-                sx = 1.8f, sy = 8.0f, sz = 1.8f,
-                argb = accentA,
-                isStudded = true,
-            )
-        )
-        parts.add(
-            WorldPart(
-                id = "arch_top",
-                name = "ArchBeam",
-                px = 0f, py = summitY + 9.2f, pz = curZ - 8.2f,
-                sx = 12.6f, sy = 1.6f, sz = 2.2f,
-                argb = 0xFF2D333D.toInt(),
-                isStudded = true,
-            )
-        )
-
-        // Side Showcase Plaza (+X): stairs + blocky Roblox pillars & trees
-        for (s in 0 until 5) {
-            parts.add(
-                WorldPart(
-                    id = "stair_$s",
-                    name = "Stair_$s",
-                    px = 14f + s * 2.4f,
-                    py = 0.5f + s * 1.0f,
-                    pz = 2f,
-                    sx = 2.6f,
-                    sy = 1.0f + s * 2.0f,
-                    sz = 8.0f,
-                    argb = if (s % 2 == 0) 0xFFB0B8C5.toInt() else 0xFF9AA3B2.toInt(),
-                    isStudded = true,
-                )
-            )
+        buildings.forEachIndexed { idx, (bx, bz, width) ->
+            val buildingHeight = 5f + (idx % 2) * 1.5f
+            parts.add(WorldPart("building_$idx", "TownBuilding_$idx", bx, buildingHeight * 0.5f, bz, width, buildingHeight, width * 0.72f, buildingColors[idx % buildingColors.size], isStudded = false))
+            parts.add(WorldPart("roof_$idx", "Roof_$idx", bx, buildingHeight + 0.35f, bz, width + 1.2f, 0.7f, width * 0.72f + 1.2f, 0xFF40464F.toInt(), isStudded = false))
         }
-        parts.add(
-            WorldPart(
-                id = "plaza_stage",
-                name = "PlazaStage",
-                px = 29f, py = 5.0f, pz = 2f,
-                sx = 11f, sy = 1.2f, sz = 11f,
-                argb = accentB,
-                isStudded = true,
-            )
-        )
 
         // Classic blocky Roblox trees around perimeter (-X and +X)
         val treeCoords = listOf(-18f to -14f, -24f to 8f, -15f to 20f, 18f to -16f, 24f to 20f)
@@ -466,7 +392,7 @@ object RobloxPlaceParser {
             skyBottomArgb = skyBot,
             parts = parts,
             loadedFromPlaceXml = false,
-            summaryLabel = "Motor RuBlox Local • Cena Baseplate + Obby (${parts.size} partes)",
+            summaryLabel = "Motor RuBlox Local • Ambiente urbano com terreno, água e vegetação (${parts.size} elementos)",
         )
     }
 
