@@ -23,9 +23,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -39,8 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -50,15 +45,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.GameJoinProbeResult
 import com.example.data.model.PublicGameServer
-import com.example.ui.components.launchRobloxExperience
 import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.BetaEntryStep
 import com.example.ui.viewmodel.BetaGameEntryState
 
 /**
  * Strictly honest Server Entry & Beta Rust Renderer prototype sheet.
- * Lists real active public servers from games.roblox.com, negotiates gamejoin.roblox.com,
- * tests UDP RakNet handshake via DatagramSocket, and NEVER fakes a playable 3D world.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,7 +59,6 @@ fun BetaGameEntrySheet(
     onSelectServer: (String?) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     val ext = LocalRuBloxColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val issued = state.joinProbeResult as? GameJoinProbeResult.TicketIssued
@@ -234,38 +225,15 @@ fun BetaGameEntrySheet(
             }
 
             Spacer(modifier = Modifier.height(2.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("beta_entry_close_btn"),
             ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("beta_entry_close_btn"),
-                ) {
-                    Text(stringResource(R.string.btn_close))
-                }
-                Button(
-                    onClick = {
-                        onDismiss()
-                        launchRobloxExperience(context, state.game.rootPlaceId)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = Color.White,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("beta_entry_open_roblox_btn"),
-                ) {
-                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.btn_open_in_roblox))
-                }
+                Text(stringResource(R.string.btn_close))
             }
         }
     }

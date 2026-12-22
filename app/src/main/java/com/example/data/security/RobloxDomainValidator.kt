@@ -37,6 +37,19 @@ object RobloxDomainValidator {
         return host == "rbxcdn.com" || host.endsWith(".rbxcdn.com")
     }
 
+    fun isOfficialAssetDownloadUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = try {
+            Uri.parse(url)
+        } catch (_: Exception) {
+            return false
+        }
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "rbxcdn.com" || host.endsWith(".rbxcdn.com") ||
+            host == "roblox.com" || host.endsWith(".roblox.com")
+    }
+
     fun isValidAssetHash(hash: String?): Boolean {
         if (hash.isNullOrBlank()) return false
         return hash.length in 16..80 && hash.all { it.isLetterOrDigit() || it == '-' || it == '_' }
@@ -101,11 +114,6 @@ object RobloxDomainValidator {
     fun buildExperienceWebUrl(placeId: Long): String {
         require(placeId > 0L) { "placeId inválido" }
         return "https://www.roblox.com/games/$placeId"
-    }
-
-    fun buildExperienceDeepLink(placeId: Long): Uri {
-        require(placeId > 0L) { "placeId inválido" }
-        return Uri.parse("roblox://experiences/start?placeId=$placeId")
     }
 
     fun buildRbxCdnHashUrl(hash: String): String {

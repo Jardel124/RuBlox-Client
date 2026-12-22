@@ -432,15 +432,100 @@ class RobloxAvatarRepository(
         }
     }
 
-    private suspend fun fetchAssetDeliveryBytes(assetId: Long, cookieHeader: String?): ByteArray? {
-        return try {
-            val resp = api.getAssetDeliveryV2(assetId, cookieHeader)
-            if (!resp.isSuccessful) return null
-            val locationUrl = resp.body()?.locations?.firstOrNull()?.location ?: return null
-            assetCache.fetchRawBytesByUrl(locationUrl)
-        } catch (_: Exception) {
-            null
+    /**
+     * Fetches real Roblox asset bytes via:
+     * 1. `assetdelivery.roblox.com/v2/assetId/{id}` -> CDN location (no cookies sent to CDN)
+     * 2. Fallback to `assetdelivery.roblox.com/v1/asset/?id={id}` (handling manual 301..308 Location redirect safely)
+     */
+    suspend fun fetchAssetDeliveryBytes(assetId: Long, cookieHeader: String?): ByteArray? = withContext(Dispatchers.IO) {
+        if (assetId <= 0L) return@withContext null
+        // 1. Try v2 JSON location endpoint
+        runCatching {
+            val v2 = api.getAssetDeliveryV2(assetId, cookieHeader)
+            if (v2.isSuccessful) {
+                val loc = v2.body()?.locations?.firstOrNull()?.location
+                if (!loc.isNullOrBlank()) {
+                    assetCache.fetchRawBytesByUrl(loc)?.let { return@withContext it }
+                }
+            }
         }
+        // 2. Fallback to v1 endpoint (manual redirect because followRedirects=false preserves security)
+        runCatching {
+            val v1 = api.getAssetDeliveryV1(assetId = assetId, cookieHeader = cookieHeader)
+            when {
+                v1.code() in 301..308 -> {
+                    val redirectUrl = v1.headers()["Location"]
+                    if (com.example.data.security.RobloxDomainValidator.isOfficialAssetDownloadUrl(redirectUrl)) {
+                        assetCache.fetchRawBytesByUrl(redirectUrl!!)?.let { return@withContext it }
+                    }
+                }
+                v1.isSuccessful -> {
+                    v1.body()?.use { body ->
+                        val bytes = body.bytes()
+                        if (bytes.isNotEmpty()) return@withContext bytes
+                    }
+                }
+            }
+        }
+        null
+    }
+
+    suspend fun fetchKeyframeSequenceByRbxAssetId(
+        uriOrId: String,
+        rigType: AvatarType,
+        cookie: String?,
+    ): RepoResult<com.example.avatar3d.RbxKeyframeSequence> = withContext(Dispatchers.IO) {
+        val parsed = com.example.avatar3d.RbxAssetUri.parse(uriOrId)
+            ?: return@withContext RepoResult.Error("ID rbxasset:// inválido.")
+
+        // First resolve built-in official Roblox animation table (instant, zero latency)
+        com.example.avatar3d.RobloxOfficialAnimations.resolveBuiltInByUri(parsed.canonicalUri, rigType)?.let {
+            return@withContext RepoResult.Success(it)
+        }
+
+        val cookieHeader = cookie?.let { ".ROBLOSECURITY=$it" }
+        val bytes = fetchAssetDeliveryBytes(parsed.id, cookieHeader)
+            ?: return@withContext RepoResult.Error(
+                "Não foi possível baixar ${parsed.canonicalUri} (asset privado, indisponível ou sem conexão)."
+            )
+
+        if (!com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) {
+            return@withContext RepoResult.Error(
+                "O asset ${parsed.canonicalUri} não é um KeyframeSequence XML compatível."
+            )
+        }
+
+        var xml = String(bytes, Charsets.UTF_8)
+        // Follow <Item class="Animation"> pointer (`AnimationId`) if present
+        if (!xml.contains("KeyframeSequence", ignoreCase = true)) {
+            val innerUri = com.example.avatar3d.KeyframeSequenceParser.extractTargetAnimationIdFromXml(xml)
+                ?: return@withContext RepoResult.Error("O asset ${parsed.canonicalUri} não contém KeyframeSequence.")
+            com.example.avatar3d.RobloxOfficialAnimations.resolveBuiltInByUri(innerUri.canonicalUri, rigType)?.let {
+                return@withContext RepoResult.Success(it.copy(rbxAssetId = parsed.canonicalUri))
+            }
+            val innerBytes = fetchAssetDeliveryBytes(innerUri.id, cookieHeader)
+                ?: return@withContext RepoResult.Error("Falha ao baixar KeyframeSequence ${innerUri.canonicalUri}.")
+            if (!com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(innerBytes)) {
+                return@withContext RepoResult.Error("KeyframeSequence ${innerUri.canonicalUri} em formato binário não suportado.")
+            }
+            xml = String(innerBytes, Charsets.UTF_8)
+        }
+
+        val seq = com.example.avatar3d.KeyframeSequenceParser.parseKeyframeSequenceXml(
+            xml = xml,
+            rbxAssetId = parsed.canonicalUri,
+            rigTypeHint = rigType,
+        ) ?: return@withContext RepoResult.Error("Falha ao ler keyframes de ${parsed.canonicalUri}.")
+
+        RepoResult.Success(seq)
+    }
+
+    suspend fun fetchPublicPlaceXml(placeId: Long, cookie: String?): String? = withContext(Dispatchers.IO) {
+        if (placeId <= 0L) return@withContext null
+        val cookieHeader = cookie?.let { ".ROBLOSECURITY=$it" }
+        val bytes = fetchAssetDeliveryBytes(placeId, cookieHeader) ?: return@withContext null
+        if (!com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) return@withContext null
+        String(bytes, Charsets.UTF_8)
     }
 
     private suspend fun fetchAccessoryXmlSpec(
@@ -448,9 +533,11 @@ class RobloxAvatarRepository(
         cookieHeader: String?,
     ): com.example.data.model.ParsedAccessorySpec? {
         val bytes = fetchAssetDeliveryBytes(assetId, cookieHeader) ?: return null
-        if (!com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) return null
-        val xml = String(bytes, Charsets.UTF_8)
-        return com.example.avatar3d.RobloxAssetXmlParser.parseAccessorySpec(assetId, xml)
+        if (com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) {
+            val xml = String(bytes, Charsets.UTF_8)
+            return com.example.avatar3d.RobloxAssetXmlParser.parseAccessorySpec(assetId, xml)
+        }
+        return com.example.avatar3d.RobloxAssetXmlParser.parseBinaryRbxmFallback(assetId, bytes)
     }
 
     private suspend fun resolveClothingOrDecalPng(
@@ -462,19 +549,23 @@ class RobloxAvatarRepository(
             val xml = String(bytes, Charsets.UTF_8)
             val underlyingImageId = com.example.avatar3d.RobloxAssetXmlParser.extractClothingOrFaceImageId(xml)
                 ?: return null
-            val imgResp = runCatching { api.getAssetDeliveryV2(underlyingImageId, cookieHeader) }.getOrNull()
-            val imgLocation = if (imgResp != null && imgResp.isSuccessful) {
-                imgResp.body()?.locations?.firstOrNull()?.location
+            val imgBytes = fetchAssetDeliveryBytes(underlyingImageId, cookieHeader) ?: return null
+            return if (isImagePayload(imgBytes)) {
+                assetCache.saveRawBytes("img_asset_$underlyingImageId", imgBytes)?.absolutePath
             } else null
-            return imgLocation?.let { assetCache.fetchFileByUrl(it)?.absolutePath }
         }
-        // Check if payload itself is a PNG image (magic 89 50 4E 47)
-        if (bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()) {
-            val deliveryResp = runCatching { api.getAssetDeliveryV2(assetId, cookieHeader) }.getOrNull()
-            val url = deliveryResp?.body()?.locations?.firstOrNull()?.location
-            return url?.let { assetCache.fetchFileByUrl(it)?.absolutePath }
+        if (isImagePayload(bytes)) {
+            return assetCache.saveRawBytes("img_asset_$assetId", bytes)?.absolutePath
         }
         return null
+    }
+
+    private fun isImagePayload(bytes: ByteArray): Boolean {
+        if (bytes.size < 8) return false
+        val isPng = bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        val isJpeg = bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+        return isPng || isJpeg
     }
 
     suspend fun fetchPublicServers(placeId: Long): RepoResult<List<com.example.data.model.PublicGameServer>> =

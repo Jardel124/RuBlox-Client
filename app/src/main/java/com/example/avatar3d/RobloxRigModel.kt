@@ -67,6 +67,54 @@ object Mat4 {
         )
     }
 
+    /**
+     * Builds a column-major 4x4 transform directly from a Roblox 3x3 rotation matrix
+     * (`R00..R22` row-major in Roblox XML) and translation (`tx, ty, tz`).
+     */
+    fun fromCFrame(
+        tx: Float = 0f,
+        ty: Float = 0f,
+        tz: Float = 0f,
+        r00: Float = 1f, r01: Float = 0f, r02: Float = 0f,
+        r10: Float = 0f, r11: Float = 1f, r12: Float = 0f,
+        r20: Float = 0f, r21: Float = 0f, r22: Float = 1f,
+    ): FloatArray = floatArrayOf(
+        r00, r10, r20, 0f,
+        r01, r11, r21, 0f,
+        r02, r12, r22, 0f,
+        tx, ty, tz, 1f,
+    )
+
+    fun fromTranslationQuat(tx: Float, ty: Float, tz: Float, q: Quat): FloatArray {
+        val qn = q.normalized()
+        val xx = qn.x * qn.x
+        val yy = qn.y * qn.y
+        val zz = qn.z * qn.z
+        val xy = qn.x * qn.y
+        val xz = qn.x * qn.z
+        val yz = qn.y * qn.z
+        val wx = qn.w * qn.x
+        val wy = qn.w * qn.y
+        val wz = qn.w * qn.z
+
+        val m00 = 1f - 2f * (yy + zz)
+        val m01 = 2f * (xy - wz)
+        val m02 = 2f * (xz + wy)
+        val m10 = 2f * (xy + wz)
+        val m11 = 1f - 2f * (xx + zz)
+        val m12 = 2f * (yz - wx)
+        val m20 = 2f * (xz - wy)
+        val m21 = 2f * (yz + wx)
+        val m22 = 1f - 2f * (xx + yy)
+
+        return floatArrayOf(
+            m00, m10, m20, 0f,
+            m01, m11, m21, 0f,
+            m02, m12, m22, 0f,
+            tx, ty, tz, 1f,
+        )
+    }
+
     /** Multiplies column-major 4x4 matrices: out = a * b. */
     fun multiply(a: FloatArray, b: FloatArray, out: FloatArray = FloatArray(16)): FloatArray {
         val a00 = a[0]; val a10 = a[1]; val a20 = a[2]; val a30 = a[3]
@@ -111,6 +159,94 @@ object Mat4 {
     )
 
     fun degreesToRadians(deg: Float): Float = (deg * PI / 180.0).toFloat()
+}
+
+/** Pure-Kotlin unit quaternion for Roblox CFrame Pose interpolation (SLERP). */
+data class Quat(
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val z: Float = 0f,
+    val w: Float = 1f,
+) {
+    fun normalized(): Quat {
+        val len = kotlin.math.sqrt(x * x + y * y + z * z + w * w)
+        return if (len > 1e-6f) Quat(x / len, y / len, z / len, w / len) else IDENTITY
+    }
+
+    fun slerp(target: Quat, alpha: Float): Quat {
+        val t = alpha.coerceIn(0f, 1f)
+        var q1 = this.normalized()
+        var q2 = target.normalized()
+        var dot = q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w
+        if (dot < 0f) {
+            q2 = Quat(-q2.x, -q2.y, -q2.z, -q2.w)
+            dot = -dot
+        }
+        if (dot > 0.9995f) {
+            return Quat(
+                x = q1.x + (q2.x - q1.x) * t,
+                y = q1.y + (q2.y - q1.y) * t,
+                z = q1.z + (q2.z - q1.z) * t,
+                w = q1.w + (q2.w - q1.w) * t,
+            ).normalized()
+        }
+        val theta0 = kotlin.math.acos(dot.coerceIn(-1f, 1f))
+        val theta = theta0 * t
+        val sinTheta = kotlin.math.sin(theta)
+        val sinTheta0 = kotlin.math.sin(theta0)
+        val s0 = cos(theta) - dot * sinTheta / sinTheta0
+        val s1 = sinTheta / sinTheta0
+        return Quat(
+            x = q1.x * s0 + q2.x * s1,
+            y = q1.y * s0 + q2.y * s1,
+            z = q1.z * s0 + q2.z * s1,
+            w = q1.w * s0 + q2.w * s1,
+        ).normalized()
+    }
+
+    companion object {
+        val IDENTITY = Quat(0f, 0f, 0f, 1f)
+
+        fun fromEuler(rx: Float = 0f, ry: Float = 0f, rz: Float = 0f): Quat {
+            // Matching Mat4.fromTranslationEuler order R = Ry * Rx * Rz
+            val cx = cos(rx * 0.5f); val sx = sin(rx * 0.5f)
+            val cy = cos(ry * 0.5f); val sy = sin(ry * 0.5f)
+            val cz = cos(rz * 0.5f); val sz = sin(rz * 0.5f)
+            return Quat(
+                x = cy * sx * cz + sy * cx * sz,
+                y = sy * cx * cz - cy * sx * sz,
+                z = cy * cx * sz - sy * sx * cz,
+                w = cy * cx * cz + sy * sx * sz,
+            ).normalized()
+        }
+
+        /** Converts a Roblox 3x3 rotation matrix (`R00..R22`) into a normalized quaternion. */
+        fun fromRotationMatrix(
+            r00: Float, r01: Float, r02: Float,
+            r10: Float, r11: Float, r12: Float,
+            r20: Float, r21: Float, r22: Float,
+        ): Quat {
+            val trace = r00 + r11 + r22
+            return when {
+                trace > 0f -> {
+                    val s = kotlin.math.sqrt(trace + 1f) * 2f
+                    Quat((r21 - r12) / s, (r02 - r20) / s, (r10 - r01) / s, 0.25f * s)
+                }
+                r00 > r11 && r00 > r22 -> {
+                    val s = kotlin.math.sqrt((1f + r00 - r11 - r22).coerceAtLeast(1e-6f)) * 2f
+                    Quat(0.25f * s, (r01 + r10) / s, (r02 + r20) / s, (r21 - r12) / s)
+                }
+                r11 > r22 -> {
+                    val s = kotlin.math.sqrt((1f + r11 - r00 - r22).coerceAtLeast(1e-6f)) * 2f
+                    Quat((r01 + r10) / s, 0.25f * s, (r12 + r21) / s, (r02 - r20) / s)
+                }
+                else -> {
+                    val s = kotlin.math.sqrt((1f + r22 - r00 - r11).coerceAtLeast(1e-6f)) * 2f
+                    Quat((r02 + r20) / s, (r12 + r21) / s, 0.25f * s, (r10 - r01) / s)
+                }
+            }.normalized()
+        }
+    }
 }
 
 data class RigAttachment(

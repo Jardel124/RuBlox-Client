@@ -1,10 +1,5 @@
 package com.example.ui.components
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,26 +49,7 @@ import com.example.R
 import com.example.data.model.PlayerPresenceType
 import com.example.data.model.RobloxGame
 import com.example.data.model.RuBloxFormatters
-import com.example.data.security.RobloxDomainValidator
 import com.example.ui.theme.LocalRuBloxColors
-
-fun launchRobloxExperience(context: Context, placeId: Long) {
-    if (placeId <= 0L) {
-        Toast.makeText(context, context.getString(R.string.detail_launch_error), Toast.LENGTH_SHORT).show()
-        return
-    }
-    try {
-        val deepLinkIntent = Intent(Intent.ACTION_VIEW, RobloxDomainValidator.buildExperienceDeepLink(placeId))
-        context.startActivity(deepLinkIntent)
-    } catch (_: ActivityNotFoundException) {
-        try {
-            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(RobloxDomainValidator.buildExperienceWebUrl(placeId)))
-            context.startActivity(webIntent)
-        } catch (_: Exception) {
-            Toast.makeText(context, context.getString(R.string.detail_launch_error), Toast.LENGTH_SHORT).show()
-        }
-    }
-}
 
 @Composable
 fun SectionHeader(

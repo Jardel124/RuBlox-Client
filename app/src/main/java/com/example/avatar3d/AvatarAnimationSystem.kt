@@ -119,6 +119,8 @@ data class AnimatorSnapshot(
     val activePriority: AnimationPriority,
     val blendFactor: Float,
     val isPlaying: Boolean,
+    val activeRbxAssetId: String? = null,
+    val isActionPlaying: Boolean = false,
 )
 
 /**
@@ -793,8 +795,10 @@ object RobloxAnimationLibrary {
 }
 
 /**
- * Stateful animator managing playback, stop/reset, pause, speed sync,
- * priority overrides, and smooth crossfade blending between R6 and R15 animation clips.
+ * Stateful Roblox `Animator`-compatible engine managing:
+ * - Locomotion states (`IDLE`, `WALK`, `RUN`, `JUMP`, `FALL`) with crossfade blending & priority checks
+ * - `loadAnimation(RbxKeyframeSequence)` -> [RobloxAnimationTrack]
+ * - Priority/weight-blended action/emote tracks loaded from official or user `rbxassetid://` assets
  */
 class AvatarAnimator(
     private var rigType: AvatarType = AvatarType.R15,
@@ -809,8 +813,44 @@ class AvatarAnimator(
     private var isPlaying: Boolean = true
     var speed: Float = 1.0f
 
+    private val customStateSequences = mutableMapOf<AnimationState, RbxKeyframeSequence>()
+    private var activeActionTrack: RobloxAnimationTrack? = null
+
     val activeState: AnimationState get() = currentClip.state
     val playing: Boolean get() = isPlaying
+
+    val activeRbxAssetId: String?
+        get() {
+            val action = activeActionTrack
+            if (action != null && action.isPlaying && action.currentBlendWeight > 0.05f) {
+                return action.sequence.rbxAssetId
+            }
+            return customStateSequences[activeState]?.rbxAssetId
+                ?: RobloxOfficialAnimations.officialIdForState(rigType, activeState)
+        }
+
+    fun loadAnimation(sequence: RbxKeyframeSequence): RobloxAnimationTrack =
+        RobloxAnimationTrack(sequence)
+
+    fun playActionSequence(
+        sequence: RbxKeyframeSequence,
+        fadeTimeSeconds: Float = 0.16f,
+    ): RobloxAnimationTrack {
+        val track = loadAnimation(sequence)
+        activeActionTrack = track
+        track.play(fadeTimeSeconds = fadeTimeSeconds, weight = 1.0f, playbackSpeed = 1.0f)
+        isPlaying = true
+        return track
+    }
+
+    fun stopAction(fadeTimeSeconds: Float = 0.18f) {
+        activeActionTrack?.stop(fadeTimeSeconds)
+    }
+
+    fun setCustomStateSequence(state: AnimationState, sequence: RbxKeyframeSequence?) {
+        if (sequence == null) customStateSequences.remove(state)
+        else customStateSequences[state] = sequence
+    }
 
     fun setRigType(newType: AvatarType) {
         if (newType == rigType) return
@@ -820,6 +860,17 @@ class AvatarAnimator(
         currentClip = RobloxAnimationLibrary.clipFor(newType, state)
         currentTime = 0f
         blendElapsed = blendDuration
+        customStateSequences.clear()
+        // If an official preset action was active, swap to its equivalent rig sequence cleanly
+        val oldActionUri = activeActionTrack?.sequence?.rbxAssetId
+        if (oldActionUri != null && activeActionTrack?.isPlaying == true) {
+            val remapped = RobloxOfficialAnimations.resolveBuiltInByUri(oldActionUri, newType)
+            if (remapped != null) {
+                playActionSequence(remapped, 0.12f)
+            } else {
+                activeActionTrack = null
+            }
+        }
     }
 
     /** Plays [state] with smooth crossfade; respects [priority] when [force] is false. */
@@ -857,8 +908,30 @@ class AvatarAnimator(
     fun stop() {
         isPlaying = false
         previousClip = null
+        activeActionTrack = null
         currentTime = 0f
         blendElapsed = blendDuration
+    }
+
+    private fun sampleBaseState(clip: AnimationClip, t: Float): Triple<Map<String, RbxJointPose>, Float, Float> {
+        val customSeq = customStateSequences[clip.state]
+        if (customSeq != null && customSeq.rigType == rigType) {
+            return customSeq.sample(t)
+        }
+        val (poses, rootPair) = clip.sample(t)
+        val rbxPoses = HashMap<String, RbxJointPose>(poses.size)
+        for ((joint, pose) in poses) {
+            rbxPoses[joint] = RbxJointPose.fromEuler(
+                jointName = joint,
+                rx = pose.rx,
+                ry = pose.ry,
+                rz = pose.rz,
+                tx = pose.tx,
+                ty = pose.ty,
+                tz = pose.tz,
+            )
+        }
+        return Triple(rbxPoses, rootPair.first, rootPair.second)
     }
 
     fun update(dtSeconds: Float): AnimatorSnapshot {
@@ -871,6 +944,8 @@ class AvatarAnimator(
                 activePriority = currentClip.priority,
                 blendFactor = 0f,
                 isPlaying = false,
+                activeRbxAssetId = null,
+                isActionPlaying = false,
             )
         }
 
@@ -880,37 +955,65 @@ class AvatarAnimator(
             blendElapsed = (blendElapsed + safeDt).coerceAtMost(blendDuration)
         }
 
-        val (curPoses, curRoot) = currentClip.sample(currentTime)
+        val (curPoses, curRootY, curRootPitch) = sampleBaseState(currentClip, currentTime)
         val prev = previousClip
         val blendAlpha = if (prev != null) (blendElapsed / blendDuration).coerceIn(0f, 1f) else 1f
 
-        val finalPoses: Map<String, JointPose>
-        val rootY: Float
-        val rootPitch: Float
+        val basePoses = HashMap<String, RbxJointPose>(curPoses.size + 4)
+        var rootY: Float
+        var rootPitch: Float
 
         if (prev != null && blendAlpha < 0.999f) {
-            val (prevPoses, prevRoot) = prev.sample(previousTime)
+            val (prevPoses, prevRootY, prevRootPitch) = sampleBaseState(prev, previousTime)
             val allJoints = HashSet<String>(curPoses.size + prevPoses.size)
             allJoints.addAll(curPoses.keys)
             allJoints.addAll(prevPoses.keys)
-            val blended = HashMap<String, JointPose>(allJoints.size)
             for (j in allJoints) {
-                val p0 = prevPoses[j] ?: JointPose.IDENTITY
-                val p1 = curPoses[j] ?: JointPose.IDENTITY
-                blended[j] = p0.lerp(p1, blendAlpha)
+                val p0 = prevPoses[j] ?: RbxJointPose(jointName = j)
+                val p1 = curPoses[j] ?: RbxJointPose(jointName = j)
+                basePoses[j] = p0.interpolateTo(p1, blendAlpha)
             }
-            finalPoses = blended
-            rootY = prevRoot.first + (curRoot.first - prevRoot.first) * blendAlpha
-            rootPitch = prevRoot.second + (curRoot.second - prevRoot.second) * blendAlpha
+            rootY = prevRootY + (curRootY - prevRootY) * blendAlpha
+            rootPitch = prevRootPitch + (curRootPitch - prevRootPitch) * blendAlpha
         } else {
             previousClip = null
-            finalPoses = curPoses
-            rootY = curRoot.first
-            rootPitch = curRoot.second
+            basePoses.putAll(curPoses)
+            rootY = curRootY
+            rootPitch = curRootPitch
         }
 
-        val transforms = HashMap<String, FloatArray>(finalPoses.size)
-        for ((joint, pose) in finalPoses) {
+        var finalPriority = currentClip.priority
+        var actionActive = false
+        val action = activeActionTrack
+        if (action != null) {
+            val (actPoses, actRootY, actRootPitch) = action.step(safeDt)
+            val trackW = action.currentBlendWeight.coerceIn(0f, 1f)
+            if (trackW > 0.001f && actPoses.isNotEmpty()) {
+                actionActive = action.isPlaying
+                if (action.priority.level >= finalPriority.level) {
+                    finalPriority = action.priority
+                }
+                for ((joint, actPose) in actPoses) {
+                    val alpha = (trackW * actPose.weight).coerceIn(0f, 1f)
+                    if (alpha <= 0.001f) continue
+                    val existing = basePoses[joint] ?: RbxJointPose(jointName = joint)
+                    basePoses[joint] = RbxJointPose(
+                        jointName = joint,
+                        quat = existing.quat.slerp(actPose.quat, alpha),
+                        tx = existing.tx + (actPose.tx - existing.tx) * alpha,
+                        ty = existing.ty + (actPose.ty - existing.ty) * alpha,
+                        tz = existing.tz + (actPose.tz - existing.tz) * alpha,
+                    )
+                }
+                rootY += (actRootY - rootY) * trackW
+                rootPitch += (actRootPitch - rootPitch) * trackW
+            } else if (!action.isPlaying) {
+                activeActionTrack = null
+            }
+        }
+
+        val transforms = HashMap<String, FloatArray>(basePoses.size)
+        for ((joint, pose) in basePoses) {
             transforms[joint] = pose.toMatrix()
         }
         val rootMatrix = Mat4.fromTranslationEuler(ty = rootY, rx = rootPitch)
@@ -919,9 +1022,11 @@ class AvatarAnimator(
             jointTransforms = transforms,
             rootTransform = rootMatrix,
             activeState = currentClip.state,
-            activePriority = currentClip.priority,
+            activePriority = finalPriority,
             blendFactor = blendAlpha,
             isPlaying = true,
+            activeRbxAssetId = activeRbxAssetId,
+            isActionPlaying = actionActive,
         )
     }
 }

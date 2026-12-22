@@ -400,12 +400,39 @@ object RobloxRigBuilder {
         parts: Map<String, RigPartNode>,
         headScale: Float,
     ): Pair<List<AttachedAccessoryNode>, Set<Long>> {
-        val result = ArrayList<AttachedAccessoryNode>(12)
+        val result = ArrayList<AttachedAccessoryNode>(16)
         val realIds = mutableSetOf<Long>()
 
+        fun canonicalAttachmentName(rawName: String): String = when (rawName.trim()) {
+            "Hat", "HatAttachment" -> "HatAttachment"
+            "Hair", "HairAttachment" -> "HairAttachment"
+            "FaceFrontAttachment", "FaceAttachment" -> "FaceFrontAttachment"
+            "FaceCenterAttachment" -> "FaceCenterAttachment"
+            "NeckAttachment", "Neck" -> "NeckAttachment"
+            "LeftCollarAttachment" -> "LeftCollarAttachment"
+            "RightCollarAttachment" -> "RightCollarAttachment"
+            "LeftShoulderAttachment" -> "LeftShoulderAttachment"
+            "RightShoulderAttachment" -> "RightShoulderAttachment"
+            "BodyFrontAttachment", "FrontAttachment" -> "BodyFrontAttachment"
+            "BodyBackAttachment", "BackAttachment", "WingsAttachment" -> "BodyBackAttachment"
+            "WaistCenterAttachment", "WaistBackAttachment", "WaistFrontAttachment", "WaistAttachment" -> "WaistCenterAttachment"
+            else -> rawName.trim()
+        }
+
         fun findAttachment(attachmentName: String): RigAttachment? {
+            val canonical = canonicalAttachmentName(attachmentName)
             parts.values.forEach { p ->
-                p.attachments.firstOrNull { it.name == attachmentName }?.let { return it }
+                p.attachments.firstOrNull { it.name.equals(canonical, ignoreCase = true) }?.let { return it }
+            }
+            // Fall back across collar <-> shoulder aliases between R6 and R15
+            if (canonical == "LeftCollarAttachment") {
+                parts.values.forEach { p ->
+                    p.attachments.firstOrNull { it.name == "LeftShoulderAttachment" }?.let { return it }
+                }
+            } else if (canonical == "RightCollarAttachment") {
+                parts.values.forEach { p ->
+                    p.attachments.firstOrNull { it.name == "RightShoulderAttachment" }?.let { return it }
+                }
             }
             return null
         }
@@ -418,12 +445,12 @@ object RobloxRigBuilder {
             extraZ: Float = 0f,
         ): FloatArray {
             val meta = item.meta
-            val xmlAx = (xmlSpec?.attachmentPos?.x ?: 0f).coerceIn(-0.45f, 0.45f)
-            val xmlAy = (xmlSpec?.attachmentPos?.y ?: 0f).coerceIn(-0.45f, 0.45f)
-            val xmlAz = (xmlSpec?.attachmentPos?.z ?: 0f).coerceIn(-0.45f, 0.45f)
-            val px = att.localX - xmlAx * 0.35f + (meta?.position?.x ?: 0f)
-            val py = att.localY - xmlAy * 0.35f + extraY + (meta?.position?.y ?: 0f)
-            val pz = att.localZ - xmlAz * 0.35f + extraZ + (meta?.position?.z ?: 0f)
+            val xmlAx = (xmlSpec?.attachmentPos?.x ?: 0f).coerceIn(-0.85f, 0.85f)
+            val xmlAy = (xmlSpec?.attachmentPos?.y ?: 0f).coerceIn(-0.85f, 0.85f)
+            val xmlAz = (xmlSpec?.attachmentPos?.z ?: 0f).coerceIn(-0.85f, 0.85f)
+            val px = att.localX - xmlAx * 0.45f + (meta?.position?.x ?: 0f)
+            val py = att.localY - xmlAy * 0.45f + extraY + (meta?.position?.y ?: 0f)
+            val pz = att.localZ - xmlAz * 0.45f + extraZ + (meta?.position?.z ?: 0f)
             val rx = Mat4.degreesToRadians(meta?.rotation?.x ?: 0f)
             val ry = Mat4.degreesToRadians(meta?.rotation?.y ?: 0f)
             val rz = Mat4.degreesToRadians(meta?.rotation?.z ?: 0f)
@@ -431,34 +458,49 @@ object RobloxRigBuilder {
             val sy = (meta?.scale?.y ?: 1f).coerceIn(0.4f, 2.2f)
             val sz = (meta?.scale?.z ?: 1f).coerceIn(0.4f, 2.2f)
             val tr = Mat4.fromTranslationEuler(px, py, pz, rx, ry, rz)
-            return Mat4.multiply(tr, Mat4.scale(sx, sy, sz))
+            val rotMat = xmlSpec?.attachmentRot?.let { rm ->
+                // Invert local attachment CFrame rotation when present and non-identity
+                val q = Quat.fromRotationMatrix(rm.r00, rm.r01, rm.r02, rm.r10, rm.r11, rm.r12, rm.r20, rm.r21, rm.r22)
+                Mat4.fromTranslationQuat(0f, 0f, 0f, Quat(-q.x, -q.y, -q.z, q.w))
+            }
+            val combined = if (rotMat != null) Mat4.multiply(tr, rotMat) else tr
+            return Mat4.multiply(combined, Mat4.scale(sx, sy, sz))
         }
 
         fun addItem(item: AvatarAssetItem, slot: AvatarAssetSlot, stackIndex: Int) {
-            val (defaultAttName, targetSpan, alignBottom, extraY, extraZ) = when (slot) {
-                AvatarAssetSlot.HAIR -> AccessoryPlacement("HairAttachment", 1.72f * headScale, false, -0.06f * headScale, -0.06f * headScale)
-                AvatarAssetSlot.HAT -> AccessoryPlacement("HatAttachment", 1.68f * headScale, true, 0.02f + stackIndex * 0.24f, 0f)
-                AvatarAssetSlot.FACE_ACCESSORY -> AccessoryPlacement("FaceFrontAttachment", 1.24f * headScale, false, 0.05f, 0.02f)
-                AvatarAssetSlot.NECK_ACCESSORY -> AccessoryPlacement("NeckAttachment", 1.55f, false, -0.02f, 0.02f)
+            val placement = when (slot) {
+                AvatarAssetSlot.HAIR -> AccessoryPlacement("HairAttachment", 1.78f * headScale, false, 0.56f, -0.04f * headScale, -0.05f * headScale)
+                AvatarAssetSlot.HAT -> AccessoryPlacement("HatAttachment", 1.66f * headScale, true, 0.20f, 0.01f + stackIndex * 0.20f, 0f)
+                AvatarAssetSlot.FACE_ACCESSORY -> AccessoryPlacement("FaceFrontAttachment", 1.24f * headScale, false, 0.50f, 0.03f, 0.02f)
+                AvatarAssetSlot.NECK_ACCESSORY -> AccessoryPlacement("NeckAttachment", 1.55f, false, 0.45f, -0.03f, 0.02f)
                 AvatarAssetSlot.SHOULDER_ACCESSORY -> AccessoryPlacement(
                     if (stackIndex % 2 == 0) "LeftShoulderAttachment" else "RightShoulderAttachment",
-                    0.85f, true, 0.04f, 0f,
+                    0.88f, true, 0.15f, 0.02f, 0f,
                 )
-                AvatarAssetSlot.FRONT_ACCESSORY -> AccessoryPlacement("BodyFrontAttachment", 1.25f, false, 0f, 0.08f)
-                AvatarAssetSlot.BACK_ACCESSORY -> AccessoryPlacement("BodyBackAttachment", 2.05f, false, 0.08f, -0.18f)
-                AvatarAssetSlot.WAIST_ACCESSORY -> AccessoryPlacement("WaistCenterAttachment", 1.88f, false, 0f, 0f)
+                AvatarAssetSlot.FRONT_ACCESSORY -> AccessoryPlacement("BodyFrontAttachment", 1.28f, false, 0.50f, 0f, 0.08f)
+                AvatarAssetSlot.BACK_ACCESSORY -> AccessoryPlacement("BodyBackAttachment", 2.10f, false, 0.52f, 0.08f, -0.18f)
+                AvatarAssetSlot.WAIST_ACCESSORY -> AccessoryPlacement("WaistCenterAttachment", 1.88f, false, 0.50f, 0f, 0f)
+                AvatarAssetSlot.HEAD, AvatarAssetSlot.DYNAMIC_HEAD -> AccessoryPlacement("FaceCenterAttachment", 1.38f * headScale, false, 0.50f, 0f, 0f)
                 else -> return
             }
             val xmlSpec = visualAssets.accessorySpecs[item.id]
-            val att = xmlSpec?.attachmentName?.let { findAttachment(it) } ?: findAttachment(defaultAttName) ?: return
+            val att = xmlSpec?.attachmentName?.let { findAttachment(it) } ?: findAttachment(placement.attachmentName) ?: return
+
+            // If Asset XML provides real Part Size or Mesh Scale, respect its physical proportions gently
+            val specSizeSpan = xmlSpec?.partSize?.let { ps ->
+                maxOf(ps.x, ps.y, ps.z).takeIf { it in 0.25f..6.5f }
+            }
+            val resolvedSpan = specSizeSpan?.let { (it * 0.92f).coerceIn(0.65f, 3.4f) } ?: placement.targetMaxDim
+
             val realAsset = visualAssets.asset3DMeshes[item.id]
             val parsedRealGroups = if (realAsset != null) {
                 ObjMeshParser.parseAccessoryObj(
                     objContent = realAsset.objContent,
                     mtlContent = realAsset.mtlContent,
                     textureFiles = realAsset.textureFiles,
-                    targetMaxDim = targetSpan,
-                    alignBottomY = alignBottom,
+                    targetMaxDim = resolvedSpan,
+                    alignBottomY = placement.alignBottom,
+                    verticalPivotFraction = placement.pivotFraction,
                 )
             } else emptyList()
 
@@ -469,9 +511,10 @@ object RobloxRigBuilder {
                 isReal = true
                 realIds.add(item.id)
             } else {
-                // Clean, minimal fallback geometry anchored strictly to the real RigAttachment
-                // (never fakes an asset mesh ID — tracked transparently in unavailableAssetIds)
+                // Clean, proportioned fallback geometry anchored strictly to the real RigAttachment
+                // (tracked transparently in unavailableAssetIds when network fetch wasn't available)
                 groups = fallbackAccessoryGroups(item, slot, headScale)
+                if (groups.isEmpty()) return
                 isReal = false
             }
 
@@ -481,17 +524,22 @@ object RobloxRigBuilder {
                     name = item.name,
                     parentPartName = att.parentPartName,
                     attachmentName = att.name,
-                    localOffset = buildAccessoryLocalMatrix(att, item, xmlSpec, extraY, extraZ),
+                    localOffset = buildAccessoryLocalMatrix(att, item, xmlSpec, placement.extraY, placement.extraZ),
                     groups = groups,
                     isRealAssetMesh = isReal,
                 )
             )
         }
 
-        look.hairAssets.take(2).forEachIndexed { idx, item -> addItem(item, AvatarAssetSlot.HAIR, idx) }
-        look.hatAssets.take(3).forEachIndexed { idx, item -> addItem(item, AvatarAssetSlot.HAT, idx) }
-        look.accessories.take(6).forEachIndexed { idx, item ->
+        look.hairAssets.take(3).forEachIndexed { idx, item -> addItem(item, AvatarAssetSlot.HAIR, idx) }
+        look.hatAssets.take(4).forEachIndexed { idx, item -> addItem(item, AvatarAssetSlot.HAT, idx) }
+        look.accessories.take(8).forEachIndexed { idx, item ->
             addItem(item, AvatarAssetSlot.fromAssetTypeId(item.assetTypeId), idx)
+        }
+        look.headAsset?.takeIf { it.id > 0L }?.let { headItem ->
+            if (visualAssets.asset3DMeshes.containsKey(headItem.id)) {
+                addItem(headItem, AvatarAssetSlot.fromAssetTypeId(headItem.assetTypeId), 0)
+            }
         }
 
         return result to realIds
@@ -501,6 +549,7 @@ object RobloxRigBuilder {
         val attachmentName: String,
         val targetMaxDim: Float,
         val alignBottom: Boolean,
+        val pivotFraction: Float,
         val extraY: Float,
         val extraZ: Float,
     )
@@ -508,14 +557,17 @@ object RobloxRigBuilder {
     private fun fallbackAccessoryGroups(item: AvatarAssetItem, slot: AvatarAssetSlot, headScale: Float): List<MeshGroup> {
         val color = deterministicAccentColor(item.id)
         val mat = matFromArgb("acc_${slot.name}_${item.id}", color)
+        val accentDark = matFromArgb("acc_dark_${item.id}", shadeColor(color, 0.55f))
         return when (slot) {
             AvatarAssetSlot.HAIR -> listOf(
-                cylinderGroup("hair_crown_${item.id}", mat, 0f, -0.05f, -0.02f, 0.72f * headScale, 0.62f * headScale, 14),
-                beveledBoxGroup("hair_back_${item.id}", mat, 0f, -0.34f * headScale, -0.44f * headScale, 1.24f * headScale, 0.72f * headScale, 0.42f * headScale, 0.08f),
+                cylinderGroup("hair_crown_${item.id}", mat, 0f, -0.02f * headScale, -0.02f, 0.72f * headScale, 0.56f * headScale, 16),
+                beveledBoxGroup("hair_side_l_${item.id}", mat, -0.58f * headScale, -0.34f * headScale, -0.10f, 0.24f * headScale, 0.74f * headScale, 0.88f * headScale, 0.06f),
+                beveledBoxGroup("hair_side_r_${item.id}", mat, 0.58f * headScale, -0.34f * headScale, -0.10f, 0.24f * headScale, 0.74f * headScale, 0.88f * headScale, 0.06f),
+                beveledBoxGroup("hair_back_${item.id}", mat, 0f, -0.38f * headScale, -0.46f * headScale, 1.24f * headScale, 0.82f * headScale, 0.36f * headScale, 0.08f),
             )
             AvatarAssetSlot.HAT -> listOf(
-                cylinderGroup("hat_brim_${item.id}", mat, 0f, 0.06f, 0f, 0.90f * headScale, 0.12f * headScale, 16),
-                cylinderGroup("hat_crown_${item.id}", mat, 0f, 0.36f * headScale, 0f, 0.64f * headScale, 0.54f * headScale, 16),
+                cylinderGroup("hat_brim_${item.id}", accentDark, 0f, 0.04f, 0.04f, 0.92f * headScale, 0.10f * headScale, 18),
+                cylinderGroup("hat_crown_${item.id}", mat, 0f, 0.30f * headScale, 0f, 0.66f * headScale, 0.48f * headScale, 18),
             )
             AvatarAssetSlot.FACE_ACCESSORY -> {
                 val frame = matFromArgb("glasses_${item.id}", 0xFF1F232A.toInt())
@@ -529,13 +581,14 @@ object RobloxRigBuilder {
                 beveledBoxGroup("neck_${item.id}", mat, 0f, -0.05f, 0.04f, 1.18f, 0.22f, 0.88f, 0.06f),
             )
             AvatarAssetSlot.SHOULDER_ACCESSORY -> listOf(
-                beveledBoxGroup("shoulder_${item.id}", mat, 0f, 0.18f, 0f, 0.42f, 0.36f, 0.42f, 0.07f),
+                beveledBoxGroup("shoulder_${item.id}", mat, 0f, 0.18f, 0f, 0.44f, 0.36f, 0.44f, 0.07f),
             )
             AvatarAssetSlot.FRONT_ACCESSORY -> listOf(
                 beveledBoxGroup("front_${item.id}", mat, 0f, 0f, 0.06f, 0.92f, 0.82f, 0.24f, 0.06f),
             )
             AvatarAssetSlot.BACK_ACCESSORY -> listOf(
-                beveledBoxGroup("back_${item.id}", mat, 0f, 0f, -0.10f, 1.24f, 1.26f, 0.46f, 0.08f),
+                beveledBoxGroup("back_pack_${item.id}", mat, 0f, 0f, -0.08f, 1.16f, 1.24f, 0.42f, 0.08f),
+                beveledBoxGroup("back_strap_${item.id}", accentDark, 0f, 0.28f, -0.18f, 1.56f, 0.22f, 0.18f, 0.04f),
             )
             AvatarAssetSlot.WAIST_ACCESSORY -> listOf(
                 beveledBoxGroup("waist_${item.id}", mat, 0f, 0f, 0f, 1.88f, 0.24f, 1.04f, 0.05f),

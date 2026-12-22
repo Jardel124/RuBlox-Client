@@ -153,6 +153,13 @@ interface RobloxApiService {
         @Header("Cookie") cookieHeader: String? = null,
     ): Response<com.example.data.model.AssetDeliveryV2Response>
 
+    @GET("https://assetdelivery.roblox.com/v1/asset/")
+    suspend fun getAssetDeliveryV1(
+        @Query("id") assetId: Long,
+        @Header("Cookie") cookieHeader: String? = null,
+        @Header("User-Agent") userAgent: String = "Roblox/WinInet",
+    ): Response<okhttp3.ResponseBody>
+
     @GET("https://games.roblox.com/v1/games/{placeId}/servers/Public")
     suspend fun getPublicGameServers(
         @Path("placeId") placeId: Long,

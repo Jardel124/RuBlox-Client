@@ -44,6 +44,9 @@ fun Avatar3DViewport(
     badgeText: String? = null,
     animationState: AnimationState = AnimationState.IDLE,
     isAnimationPlaying: Boolean = true,
+    actionSequence: RbxKeyframeSequence? = null,
+    actionTriggerToken: Int = 0,
+    onAnimationStateInfo: ((String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -63,6 +66,16 @@ fun Avatar3DViewport(
 
     LaunchedEffect(animationState, isAnimationPlaying) {
         renderer.setAnimation(animationState, isAnimationPlaying)
+    }
+
+    LaunchedEffect(actionSequence, actionTriggerToken) {
+        if (actionTriggerToken > 0) {
+            renderer.playActionSequence(actionSequence, actionTriggerToken)
+        }
+    }
+
+    LaunchedEffect(onAnimationStateInfo) {
+        renderer.onAnimationStateInfo = onAnimationStateInfo
     }
 
     val glView = remember {

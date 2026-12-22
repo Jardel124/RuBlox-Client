@@ -25,7 +25,7 @@ class AssetCacheManager(
     private val locks = ConcurrentHashMap<String, Mutex>()
 
     suspend fun fetchTextByUrl(url: String): String? = withContext(Dispatchers.IO) {
-        if (!RobloxDomainValidator.isOfficialRbxCdnHttpsUrl(url)) return@withContext null
+        if (!RobloxDomainValidator.isOfficialAssetDownloadUrl(url)) return@withContext null
         val key = "url_${url.hashCode().toUInt()}"
         val file = downloadAndCache(key, url) ?: return@withContext null
         runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
@@ -45,16 +45,40 @@ class AssetCacheManager(
     }
 
     suspend fun fetchFileByUrl(url: String): File? = withContext(Dispatchers.IO) {
-        if (!RobloxDomainValidator.isOfficialRbxCdnHttpsUrl(url)) return@withContext null
+        if (!RobloxDomainValidator.isOfficialAssetDownloadUrl(url)) return@withContext null
         val key = "img_${url.hashCode().toUInt()}"
         downloadAndCache(key, url)
     }
 
     suspend fun fetchRawBytesByUrl(url: String): ByteArray? = withContext(Dispatchers.IO) {
-        if (!RobloxDomainValidator.isOfficialRbxCdnHttpsUrl(url)) return@withContext null
+        if (!RobloxDomainValidator.isOfficialAssetDownloadUrl(url)) return@withContext null
         val key = "raw_${url.hashCode().toUInt()}"
         val file = downloadAndCache(key, url) ?: return@withContext null
         runCatching { file.readBytes() }.getOrNull()
+    }
+
+    suspend fun saveRawBytes(safeKey: String, bytes: ByteArray): File? = withContext(Dispatchers.IO) {
+        val sanitized = safeKey.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(80)
+        if (sanitized.isBlank() || bytes.isEmpty() || bytes.size > MAX_SINGLE_ASSET_BYTES) return@withContext null
+        val mutex = locks.computeIfAbsent(sanitized) { Mutex() }
+        mutex.withLock {
+            val target = File(cacheDir, sanitized)
+            if (!target.canonicalPath.startsWith(cacheDir.canonicalPath + File.separator)) {
+                return@withLock null
+            }
+            try {
+                val tmp = File(cacheDir, "$sanitized.tmp")
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(target)) {
+                    target.writeBytes(bytes)
+                    tmp.delete()
+                }
+                evictIfNeeded()
+                target
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     private suspend fun downloadAndCache(safeKey: String, url: String): File? {

@@ -27,12 +27,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checkroom
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -69,6 +72,8 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.avatar3d.AnimationState
 import com.example.avatar3d.Avatar3DViewport
+import com.example.avatar3d.OfficialAnimPreset
+import com.example.avatar3d.RobloxOfficialAnimations
 import com.example.avatar3d.RobloxRigBuilder
 import com.example.data.model.AvatarAssetItem
 import com.example.data.model.AvatarConfig
@@ -92,6 +97,10 @@ fun AvatarEditorScreen(
     onSetViewMode: (AvatarViewMode) -> Unit,
     onSetSubMode: (AvatarEditorSubMode) -> Unit,
     onSetAnimation: (AnimationState, Boolean) -> Unit,
+    onPlayEmote: (OfficialAnimPreset) -> Unit = {},
+    onLoadCustomRbxAsset: (String) -> Unit = {},
+    onStopActionAnimation: () -> Unit = {},
+    onAnimationStateInfo: (String?) -> Unit = {},
     onRefresh3D: () -> Unit,
     onSelectCategory: (AvatarEditorCategory) -> Unit,
     onSetAvatarType: (AvatarType) -> Unit,
@@ -100,13 +109,16 @@ fun AvatarEditorScreen(
     onResetScales: () -> Unit,
     onToggleAsset: (AvatarAssetItem) -> Unit,
     onSelectCatalogItem: (CatalogItem?) -> Unit,
+    onTryOnCatalogItem: (CatalogItem) -> Unit = {},
     onSaveChanges: () -> Unit,
     onResetChanges: () -> Unit,
     onOpenAuth: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalRuBloxColors.current
-    val context = LocalContext.current
+    var showRbxDialog by remember { mutableStateOf(false) }
+    var customRbxInput by remember { mutableStateOf("507770239") }
+    val emotePresets = remember(state.draftType) { RobloxOfficialAnimations.presetsForRig(state.draftType) }
 
     // Live AvatarLook built from current draft (reflects R6/R15, colors, scales, clothing & accessories immediately!)
     val draftWearingAssets = remember(state.draftWearingIds, state.wearingAssetsMap) {
@@ -166,6 +178,9 @@ fun AvatarEditorScreen(
                         stageBackground = MaterialTheme.colorScheme.surfaceContainerLow,
                         animationState = state.animationState,
                         isAnimationPlaying = state.isAnimationPlaying,
+                        actionSequence = state.activeActionSequence,
+                        actionTriggerToken = state.actionTriggerToken,
+                        onAnimationStateInfo = onAnimationStateInfo,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -249,13 +264,21 @@ fun AvatarEditorScreen(
                             .fillMaxWidth()
                             .padding(bottom = 4.dp),
                     ) {
-                        if (!state.avatar3DNotice.isNullOrBlank() && state.real3DModel == null) {
+                        val activeIdInfo = state.activeRbxAssetId
+                        val statusMsg = state.rbxAssetError ?: buildString {
+                            if (!activeIdInfo.isNullOrBlank()) append("Animator: $activeIdInfo")
                             val realCount = state.visualAssets.asset3DMeshes.size
-                            val suffix = if (realCount > 0) " • $realCount item(ns) 3D real" else ""
+                            if (realCount > 0) {
+                                if (isNotEmpty()) append(" • ")
+                                append("$realCount item(ns) 3D")
+                            }
+                        }.takeIf { it.isNotBlank() }
+
+                        if (statusMsg != null) {
                             Text(
-                                text = state.avatar3DNotice + suffix,
+                                text = statusMsg,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ext.textMuted,
+                                color = if (state.rbxAssetError != null) MaterialTheme.colorScheme.error else ext.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
@@ -298,6 +321,63 @@ fun AvatarEditorScreen(
                                         color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                     )
+                                }
+                            }
+                            items(emotePresets, key = { it.rbxAssetId }) { preset ->
+                                val selected = state.activeActionSequence?.rbxAssetId == preset.rbxAssetId
+                                Surface(
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onPlayEmote(preset) }
+                                        .testTag("avatar_emote_${preset.label}"),
+                                ) {
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                            item {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { showRbxDialog = true }
+                                        .testTag("avatar_rbx_asset_btn"),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        if (state.isLoadingRbxAsset) {
+                                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(12.dp))
+                                        } else {
+                                            Icon(Icons.Outlined.Animation, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "rbxassetid://",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                            if (state.activeActionSequence != null) {
+                                item {
+                                    IconButton(
+                                        onClick = onStopActionAnimation,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
+                                    ) {
+                                        Icon(Icons.Outlined.Stop, contentDescription = "Parar emote", modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
@@ -596,25 +676,67 @@ fun AvatarEditorScreen(
                     )
                 }
                 Button(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.roblox.com/catalog/${item.id}"))
-                            )
-                        }
-                    },
+                    onClick = { onTryOnCatalogItem(item) },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("avatar_catalog_try_on_btn"),
+                ) {
+                    Icon(Icons.Outlined.Checkroom, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.avatar_item_try_on), fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { onSelectCatalogItem(null) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .height(48.dp),
                 ) {
-                    Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.avatar_item_open_roblox))
+                    Text(stringResource(R.string.btn_close))
                 }
             }
         }
+    }
+
+    if (showRbxDialog) {
+        AlertDialog(
+            onDismissRequest = { showRbxDialog = false },
+            title = { Text(stringResource(R.string.animator_rbx_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.animator_rbx_dialog_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = customRbxInput,
+                        onValueChange = { customRbxInput = it },
+                        label = { Text("ID ou rbxassetid://") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onLoadCustomRbxAsset(customRbxInput)
+                        showRbxDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.animator_rbx_apply))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRbxDialog = false }) {
+                    Text(stringResource(R.string.btn_cancel))
+                }
+            },
+        )
     }
 }
 

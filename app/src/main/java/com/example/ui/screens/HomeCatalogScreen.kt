@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,7 +52,6 @@ import com.example.ui.components.PresenceDot
 import com.example.ui.components.RankedGameRow
 import com.example.ui.components.RobloxGameCard
 import com.example.ui.components.SectionHeader
-import com.example.ui.components.launchRobloxExperience
 import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.CatalogUiState
 
@@ -67,13 +65,12 @@ fun HomeCatalogScreen(
     isGuestMode: Boolean,
     onRefresh: () -> Unit,
     onGameClick: (RobloxGame) -> Unit,
+    onPlayGame: (RobloxGame) -> Unit,
     onFriendClick: (Long) -> Unit,
     onOpenAuth: () -> Unit,
     onOpenOwnProfile: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-
     when (catalogState) {
         is CatalogUiState.Loading -> {
             Column(
@@ -292,7 +289,7 @@ fun HomeCatalogScreen(
                                             FeaturedGameCard(
                                                 game = game,
                                                 onClick = { onGameClick(game) },
-                                                onOpen = { launchRobloxExperience(context, game.rootPlaceId) },
+                                                onOpen = { onPlayGame(game) },
                                             )
                                         }
                                     }
@@ -362,7 +359,7 @@ fun HomeCatalogScreen(
                                     rank = idx + 1,
                                     game = game,
                                     onClick = { onGameClick(game) },
-                                    onOpen = { launchRobloxExperience(context, game.rootPlaceId) },
+                                    onOpen = { onPlayGame(game) },
                                 )
                             }
                         }

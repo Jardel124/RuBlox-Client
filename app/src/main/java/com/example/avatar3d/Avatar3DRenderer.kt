@@ -64,6 +64,9 @@ class Avatar3DRenderer(
     private val animator = AvatarAnimator()
     private val pendingModel = AtomicReference<ParsedAvatarModel?>(null)
     private val pendingAnimState = AtomicReference<Pair<AnimationState, Boolean>?>(null)
+    private val pendingActionSequence = AtomicReference<Pair<Int, RbxKeyframeSequence?>?>(null)
+    @Volatile var onAnimationStateInfo: ((String?) -> Unit)? = null
+    private var lastReportedAnimId: String? = null
 
     private var activeModel: ParsedAvatarModel? = null
     private var activeRig: ArticulatedAvatarRig? = null
@@ -106,6 +109,18 @@ class Avatar3DRenderer(
 
     fun setAnimation(state: AnimationState, playing: Boolean) {
         pendingAnimState.set(state to playing)
+    }
+
+    fun playActionSequence(sequence: RbxKeyframeSequence?, token: Int) {
+        pendingActionSequence.set(token to sequence)
+    }
+
+    fun stopActionSequence() {
+        pendingActionSequence.set(-1 to null)
+    }
+
+    fun setCustomStateSequence(state: AnimationState, sequence: RbxKeyframeSequence?) {
+        animator.setCustomStateSequence(state, sequence)
     }
 
     fun markUserInteracted() {
@@ -184,6 +199,14 @@ class Avatar3DRenderer(
             }
         }
 
+        pendingActionSequence.getAndSet(null)?.let { (_, seq) ->
+            if (seq != null) {
+                animator.playActionSequence(seq, fadeTimeSeconds = 0.16f)
+            } else {
+                animator.stopAction(fadeTimeSeconds = 0.18f)
+            }
+        }
+
         pendingModel.getAndSet(null)?.let { newModel ->
             val wasDifferentType = activeModel?.isRealObjMesh != newModel.isRealObjMesh
             uploadModelToGpu(newModel)
@@ -221,6 +244,10 @@ class Avatar3DRenderer(
 
     private fun drawArticulatedRig(rig: ArticulatedAvatarRig, dt: Float) {
         val snapshot = animator.update(dt)
+        if (snapshot.activeRbxAssetId != lastReportedAnimId) {
+            lastReportedAnimId = snapshot.activeRbxAssetId
+            onAnimationStateInfo?.invoke(snapshot.activeRbxAssetId)
+        }
         val partWorld = RigSolver.solveWorldMatrices(rig, snapshot.jointTransforms, snapshot.rootTransform)
 
         // Pass 1: opaque rig parts and accessories

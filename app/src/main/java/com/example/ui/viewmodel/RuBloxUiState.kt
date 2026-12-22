@@ -2,6 +2,8 @@ package com.example.ui.viewmodel
 
 import com.example.avatar3d.AnimationState
 import com.example.avatar3d.ParsedAvatarModel
+import com.example.avatar3d.RbxKeyframeSequence
+import com.example.world3d.WorldSceneData
 import com.example.data.model.AvatarAssetItem
 import com.example.data.model.AvatarBodyColors
 import com.example.data.model.AvatarConfig
@@ -128,6 +130,11 @@ data class AvatarEditorState(
     val visualAssets: AvatarVisualAssets = AvatarVisualAssets(),
     val animationState: AnimationState = AnimationState.IDLE,
     val isAnimationPlaying: Boolean = true,
+    val activeActionSequence: RbxKeyframeSequence? = null,
+    val actionTriggerToken: Int = 0,
+    val activeRbxAssetId: String? = null,
+    val isLoadingRbxAsset: Boolean = false,
+    val rbxAssetError: String? = null,
     val avatar3DNotice: String? = null,
     val originalConfig: AvatarConfig = AvatarConfig(),
     val draftType: AvatarType = AvatarType.R15,
@@ -192,6 +199,17 @@ data class BetaGameEntryState(
     val diagnosticLog: List<String> = emptyList(),
 )
 
+data class RuBloxWorldSession(
+    val game: RobloxGame,
+    val isLoadingWorld: Boolean,
+    val worldScene: WorldSceneData,
+    val rigModel: ParsedAvatarModel,
+    val customEmoteSequence: RbxKeyframeSequence? = null,
+    val emoteTriggerToken: Int = 0,
+    val isLoadingEmote: Boolean = false,
+    val emoteError: String? = null,
+)
+
 data class RuBloxUiState(
     val route: AppRoute = AppRoute.SPLASH,
     val activeTab: MainTab = MainTab.HOME,
@@ -209,6 +227,7 @@ data class RuBloxUiState(
     val webAuthFeedback: AuthFeedbackState = AuthFeedbackState.Idle,
     val selectedGame: RobloxGame? = null,
     val betaGameEntry: BetaGameEntryState? = null,
+    val activeWorld: RuBloxWorldSession? = null,
     val relatedRecommendations: List<RobloxGame> = emptyList(),
     val isLoadingRelated: Boolean = false,
     val isRefreshingProfile: Boolean = false,

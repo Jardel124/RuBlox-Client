@@ -34,9 +34,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,9 +87,9 @@ fun DiscoverScreen(
     onGameClick: (RobloxGame) -> Unit,
     onPlayerClick: (Long) -> Unit,
     onCatalogItemClick: (CatalogItem?) -> Unit,
+    onTryOnItem: (CatalogItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val ext = LocalRuBloxColors.current
 
     Column(
@@ -502,23 +499,17 @@ fun DiscoverScreen(
                     )
                 }
                 Button(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.roblox.com/catalog/${item.id}"))
-                            )
-                        }
-                    },
+                    onClick = { onTryOnItem(item) },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("discover_open_item_roblox"),
+                        .testTag("discover_try_on_item"),
                 ) {
-                    Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Checkroom, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.avatar_item_open_roblox))
+                    Text(stringResource(R.string.avatar_item_try_on), fontWeight = FontWeight.Bold)
                 }
             }
         }

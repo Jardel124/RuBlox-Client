@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +49,6 @@ import com.example.data.model.RuBloxFormatters
 import com.example.ui.components.CreatorRow
 import com.example.ui.components.GameThumbnailImage
 import com.example.ui.components.RobloxGameCard
-import com.example.ui.components.launchRobloxExperience
 import com.example.ui.theme.LocalRuBloxColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,10 +59,9 @@ fun GameDetailBottomSheet(
     isLoadingRecommendations: Boolean,
     onSelectRecommendation: (RobloxGame) -> Unit,
     onCreatorClick: (Long) -> Unit,
-    onStartBetaTest: (RobloxGame) -> Unit,
+    onPlayGame: (RobloxGame) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     val ext = LocalRuBloxColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -124,9 +121,9 @@ fun GameDetailBottomSheet(
                 }
             }
 
-            // Bold orange Roblox-style Play button
+            // Bold orange RuBlox Play button -> launches RuBlox's own 3D world renderer
             Button(
-                onClick = { launchRobloxExperience(context, game.rootPlaceId) },
+                onClick = { onPlayGame(game) },
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -136,29 +133,13 @@ fun GameDetailBottomSheet(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .height(52.dp)
-                    .testTag("btn_open_in_roblox"),
+                    .testTag("btn_play_in_rublox"),
             ) {
                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(R.string.btn_play),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                )
-            }
-
-            OutlinedButton(
-                onClick = { onStartBetaTest(game) },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .height(48.dp)
-                    .testTag("btn_beta_rust_test"),
-            ) {
-                Text(
-                    text = stringResource(R.string.btn_beta_rust_test),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
 

@@ -251,6 +251,12 @@ data class LoadedAsset3DMesh(
     val textureFiles: Map<String, String>,
 )
 
+data class Mat3Data(
+    val r00: Float = 1f, val r01: Float = 0f, val r02: Float = 0f,
+    val r10: Float = 0f, val r11: Float = 1f, val r12: Float = 0f,
+    val r20: Float = 0f, val r21: Float = 0f, val r22: Float = 1f,
+)
+
 data class ParsedAccessorySpec(
     val assetId: Long,
     val attachmentName: String? = null,
@@ -258,6 +264,8 @@ data class ParsedAccessorySpec(
     val meshScale: Vec3Data = Vec3Data(1f, 1f, 1f),
     val meshId: Long? = null,
     val textureId: Long? = null,
+    val partSize: Vec3Data? = null,
+    val attachmentRot: Mat3Data? = null,
 )
 
 data class AvatarVisualAssets(

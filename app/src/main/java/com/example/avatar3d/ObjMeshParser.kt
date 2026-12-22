@@ -329,6 +329,7 @@ object ObjMeshParser {
         textureFiles: Map<String, String>,
         targetMaxDim: Float,
         alignBottomY: Boolean = false,
+        verticalPivotFraction: Float? = null,
     ): List<MeshGroup> {
         val parsed = parseObj(
             objContent = objContent,
@@ -354,8 +355,9 @@ object ObjMeshParser {
         if (!minX.isFinite()) return emptyList()
         val maxSpan = max(max(maxX - minX, maxY - minY), maxZ - minZ).coerceAtLeast(0.001f)
         val scale = targetMaxDim / maxSpan
+        val pivotFrac = verticalPivotFraction ?: if (alignBottomY) 0f else 0.5f
         val cx = (minX + maxX) * 0.5f
-        val cy = if (alignBottomY) minY else (minY + maxY) * 0.5f
+        val cy = minY + (maxY - minY) * pivotFrac.coerceIn(0f, 1f)
         val cz = (minZ + maxZ) * 0.5f
 
         return parsed.groups.map { g ->

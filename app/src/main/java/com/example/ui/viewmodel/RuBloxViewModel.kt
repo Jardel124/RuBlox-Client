@@ -6,7 +6,11 @@ import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import com.example.avatar3d.AnimationState
 import com.example.avatar3d.ObjMeshParser
+import com.example.avatar3d.OfficialAnimPreset
+import com.example.avatar3d.RobloxOfficialAnimations
+import com.example.avatar3d.RobloxRigBuilder
 import com.example.data.assets.AssetCacheManager
+import com.example.world3d.RobloxPlaceParser
 import com.example.data.assets.SearchHistoryStore
 import com.example.data.model.AuthMethod
 import com.example.data.model.Avatar3DLoadResult
@@ -73,6 +77,7 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
     private var draftVisualsJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var betaEntryJob: Job? = null
+    private var worldLoadJob: Job? = null
 
     init {
         RobloxNetworkModule.setCookieRotationListener { rotatedCookie ->
@@ -858,10 +863,12 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setDraftAvatarType(type: AvatarType) {
         _uiState.update {
+            val activeId = RobloxOfficialAnimations.officialIdForState(type, it.avatarEditor.animationState)
             it.copy(
                 avatarEditor = it.avatarEditor.copy(
                     draftType = type,
                     viewMode = AvatarViewMode.RIG_3D, // switch to live rig so user sees R6<->R15 immediately
+                    activeRbxAssetId = activeId,
                     saveFeedback = null,
                 )
             )
@@ -911,6 +918,164 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         refreshDraftVisualAssets()
     }
 
+    fun tryOnCatalogItem(item: CatalogItem, switchToAvatarTab: Boolean = false) {
+        val asset = AvatarAssetItem(
+            id = item.id,
+            name = item.name,
+            assetTypeId = item.assetTypeId ?: 8,
+            assetTypeName = item.itemType,
+            thumbnailUrl = item.thumbnailUrl,
+            isEquipped = true,
+            isOwned = false,
+        )
+        _uiState.update { state ->
+            val nextSet = state.avatarEditor.draftWearingIds + asset.id
+            val nextMap = state.avatarEditor.wearingAssetsMap + (asset.id to asset)
+            state.copy(
+                activeTab = if (switchToAvatarTab) MainTab.AVATAR else state.activeTab,
+                discover = state.discover.copy(selectedCatalogItem = null),
+                avatarEditor = state.avatarEditor.copy(
+                    draftWearingIds = nextSet,
+                    wearingAssetsMap = nextMap,
+                    selectedCatalogItem = null,
+                    viewMode = AvatarViewMode.RIG_3D,
+                    saveFeedback = "Item \"${item.name}\" aplicado no avatar 3D.",
+                    saveError = false,
+                ),
+            )
+        }
+        refreshDraftVisualAssets()
+    }
+
+    fun onAvatarAnimationStateInfo(rbxAssetId: String?) {
+        _uiState.update { state ->
+            if (state.avatarEditor.activeRbxAssetId == rbxAssetId) state
+            else state.copy(avatarEditor = state.avatarEditor.copy(activeRbxAssetId = rbxAssetId))
+        }
+    }
+
+    fun playOfficialEmote(preset: OfficialAnimPreset, inWorld: Boolean = false) {
+        val rigType = if (inWorld) {
+            _uiState.value.activeWorld?.rigModel?.articulatedRig?.rigType ?: _uiState.value.avatarEditor.draftType
+        } else {
+            _uiState.value.avatarEditor.draftType
+        }
+        val seq = RobloxOfficialAnimations.resolveBuiltInByUri(preset.rbxAssetId, rigType) ?: return
+        if (inWorld) {
+            _uiState.update { st ->
+                val w = st.activeWorld ?: return@update st
+                st.copy(
+                    activeWorld = w.copy(
+                        customEmoteSequence = seq,
+                        emoteTriggerToken = w.emoteTriggerToken + 1,
+                        emoteError = null,
+                    )
+                )
+            }
+        } else {
+            _uiState.update { st ->
+                st.copy(
+                    avatarEditor = st.avatarEditor.copy(
+                        viewMode = AvatarViewMode.RIG_3D,
+                        isAnimationPlaying = true,
+                        activeActionSequence = seq,
+                        actionTriggerToken = st.avatarEditor.actionTriggerToken + 1,
+                        activeRbxAssetId = seq.rbxAssetId,
+                        rbxAssetError = null,
+                    )
+                )
+            }
+        }
+    }
+
+    fun stopAvatarActionAnimation(inWorld: Boolean = false) {
+        if (inWorld) {
+            _uiState.update { st ->
+                val w = st.activeWorld ?: return@update st
+                st.copy(
+                    activeWorld = w.copy(
+                        customEmoteSequence = null,
+                        emoteTriggerToken = w.emoteTriggerToken + 1,
+                        emoteError = null,
+                    )
+                )
+            }
+        } else {
+            _uiState.update { st ->
+                st.copy(
+                    avatarEditor = st.avatarEditor.copy(
+                        activeActionSequence = null,
+                        actionTriggerToken = st.avatarEditor.actionTriggerToken + 1,
+                        rbxAssetError = null,
+                    )
+                )
+            }
+        }
+    }
+
+    fun loadCustomRbxAssetAnimation(rawUri: String, inWorld: Boolean = false) {
+        val rigType = if (inWorld) {
+            _uiState.value.activeWorld?.rigModel?.articulatedRig?.rigType ?: _uiState.value.avatarEditor.draftType
+        } else {
+            _uiState.value.avatarEditor.draftType
+        }
+        viewModelScope.launch {
+            if (inWorld) {
+                _uiState.update { st ->
+                    st.copy(activeWorld = st.activeWorld?.copy(isLoadingEmote = true, emoteError = null))
+                }
+            } else {
+                _uiState.update { st ->
+                    st.copy(avatarEditor = st.avatarEditor.copy(isLoadingRbxAsset = true, rbxAssetError = null))
+                }
+            }
+
+            when (val res = avatarRepo.fetchKeyframeSequenceByRbxAssetId(rawUri, rigType, activeSession?.cookieValue)) {
+                is RepoResult.Success -> {
+                    val seq = res.data
+                    if (inWorld) {
+                        _uiState.update { st ->
+                            val w = st.activeWorld ?: return@update st
+                            st.copy(
+                                activeWorld = w.copy(
+                                    customEmoteSequence = seq,
+                                    emoteTriggerToken = w.emoteTriggerToken + 1,
+                                    isLoadingEmote = false,
+                                    emoteError = null,
+                                )
+                            )
+                        }
+                    } else {
+                        _uiState.update { st ->
+                            st.copy(
+                                avatarEditor = st.avatarEditor.copy(
+                                    viewMode = AvatarViewMode.RIG_3D,
+                                    isAnimationPlaying = true,
+                                    activeActionSequence = seq,
+                                    actionTriggerToken = st.avatarEditor.actionTriggerToken + 1,
+                                    activeRbxAssetId = seq.rbxAssetId,
+                                    isLoadingRbxAsset = false,
+                                    rbxAssetError = null,
+                                )
+                            )
+                        }
+                    }
+                }
+                is RepoResult.Error -> {
+                    if (inWorld) {
+                        _uiState.update { st ->
+                            st.copy(activeWorld = st.activeWorld?.copy(isLoadingEmote = false, emoteError = res.message))
+                        }
+                    } else {
+                        _uiState.update { st ->
+                            st.copy(avatarEditor = st.avatarEditor.copy(isLoadingRbxAsset = false, rbxAssetError = res.message))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun refreshDraftVisualAssets() {
         val ed = _uiState.value.avatarEditor
         val draftWearing = ed.draftWearingIds.mapNotNull { ed.wearingAssetsMap[it] }
@@ -926,9 +1091,28 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         draftVisualsJob = viewModelScope.launch {
             val updatedVisuals = avatarRepo.fetchAvatarVisualAssets(draftConfig, activeSession?.cookieValue)
             _uiState.update { st ->
-                st.copy(avatarEditor = st.avatarEditor.copy(visualAssets = updatedVisuals))
+                val newWorld = st.activeWorld?.let { world ->
+                    val cfg = currentDraftAvatarConfig(st.avatarEditor.copy(visualAssets = updatedVisuals))
+                    world.copy(rigModel = RobloxRigBuilder.buildLookModel(cfg.toAvatarLook(), updatedVisuals))
+                }
+                st.copy(
+                    avatarEditor = st.avatarEditor.copy(visualAssets = updatedVisuals),
+                    activeWorld = newWorld,
+                )
             }
         }
+    }
+
+    private fun currentDraftAvatarConfig(ed: AvatarEditorState = _uiState.value.avatarEditor): com.example.data.model.AvatarConfig {
+        val draftWearing = ed.draftWearingIds.mapNotNull { ed.wearingAssetsMap[it] }
+        return com.example.data.model.AvatarConfig(
+            avatarType = ed.draftType,
+            bodyColors = ed.draftBodyColors,
+            wearingAssets = draftWearing,
+            scales = ed.draftScales,
+            defaultShirtApplied = ed.originalConfig.defaultShirtApplied,
+            defaultPantsApplied = ed.originalConfig.defaultPantsApplied,
+        )
     }
 
     fun setAvatarSubMode(mode: AvatarEditorSubMode) {
@@ -1450,6 +1634,72 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                 )
             )
         }
+    }
+
+    // --- RuBlox Independent 3D World Engine (never connects to or launches official Roblox) ---
+
+    fun enterRuBloxWorld(game: RobloxGame) {
+        worldLoadJob?.cancel()
+        val ed = _uiState.value.avatarEditor
+        val draftCfg = currentDraftAvatarConfig(ed)
+        val rigModel = RobloxRigBuilder.buildLookModel(draftCfg.toAvatarLook(), ed.visualAssets)
+        val initialScene = RobloxPlaceParser.generateThemedScene(game)
+
+        _uiState.update {
+            it.copy(
+                selectedGame = null,
+                betaGameEntry = null,
+                activeWorld = RuBloxWorldSession(
+                    game = game,
+                    isLoadingWorld = true,
+                    worldScene = initialScene,
+                    rigModel = rigModel,
+                ),
+            )
+        }
+
+        worldLoadJob = viewModelScope.launch {
+            // Try loading public/uncopylocked .rbxlx XML geometry if available; otherwise keep generated scene
+            val xml = avatarRepo.fetchPublicPlaceXml(game.rootPlaceId, activeSession?.cookieValue)
+            val parsedPlace = xml?.let { RobloxPlaceParser.parseRbxlx(game.name, game.rootPlaceId, it) }
+
+            // Refresh real accessory/clothing assets if not yet fetched
+            val freshVisuals = if (ed.visualAssets.accessorySpecs.isEmpty() && draftCfg.wearingAssets.isNotEmpty()) {
+                avatarRepo.fetchAvatarVisualAssets(draftCfg, activeSession?.cookieValue)
+            } else null
+
+            _uiState.update { st ->
+                val active = st.activeWorld ?: return@update st
+                val resolvedVisuals = freshVisuals ?: st.avatarEditor.visualAssets
+                val resolvedCfg = currentDraftAvatarConfig(st.avatarEditor.copy(visualAssets = resolvedVisuals))
+                val updatedRig = RobloxRigBuilder.buildLookModel(resolvedCfg.toAvatarLook(), resolvedVisuals)
+                st.copy(
+                    avatarEditor = if (freshVisuals != null) st.avatarEditor.copy(visualAssets = freshVisuals) else st.avatarEditor,
+                    activeWorld = active.copy(
+                        isLoadingWorld = false,
+                        worldScene = parsedPlace ?: active.worldScene,
+                        rigModel = updatedRig,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun switchWorldRigType(type: AvatarType) {
+        _uiState.update { st ->
+            val ed = st.avatarEditor.copy(draftType = type)
+            val cfg = currentDraftAvatarConfig(ed)
+            val rebuilt = RobloxRigBuilder.buildLookModel(cfg.toAvatarLook(), ed.visualAssets)
+            st.copy(
+                avatarEditor = ed,
+                activeWorld = st.activeWorld?.copy(rigModel = rebuilt),
+            )
+        }
+    }
+
+    fun exitRuBloxWorld() {
+        worldLoadJob?.cancel()
+        _uiState.update { it.copy(activeWorld = null) }
     }
 
     fun closeBetaGameEntryTest() {

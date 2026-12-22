@@ -205,4 +205,16 @@
     <string name="beta_entry_title">Teste Beta — Renderizador Rust</string>
     <string name="btn_close">Fechar</string>
     <string name="btn_send_feedback">Enviar</string>
+
+    <!-- Avatar Try On & Animator rbxassetid -->
+    <string name="avatar_item_try_on">Testar no avatar</string>
+    <string name="animator_rbx_dialog_title">Animação rbxassetid://</string>
+    <string name="animator_rbx_dialog_body">Informe um ID ou URI rbxassetid:// (KeyframeSequence ou Animation do Roblox) para reproduzir no Animator.</string>
+    <string name="animator_rbx_apply">Reproduzir</string>
+
+    <!-- RuBlox 3D World Renderer -->
+    <string name="world_loading_scene">Carregando cenário 3D…</string>
+    <string name="world_respawn">Respawn</string>
+    <string name="world_jump">Pular</string>
+    <string name="world_exit">Sair da experiência</string>
 </resources>

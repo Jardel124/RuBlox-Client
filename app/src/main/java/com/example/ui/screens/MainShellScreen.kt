@@ -65,6 +65,7 @@ import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.RuBloxUiState
 import com.example.ui.viewmodel.RuBloxViewModel
+import com.example.world3d.RuBloxWorldScreen
 
 private data class NavDestination(
     val tab: MainTab,
@@ -235,6 +236,7 @@ fun MainShellScreen(
                                 isGuestMode = uiState.userProfile == null,
                                 onRefresh = { vm.loadCatalog(isRefresh = true) },
                                 onGameClick = vm::openGameDetails,
+                                onPlayGame = vm::enterRuBloxWorld,
                                 onFriendClick = vm::openPlayerProfile,
                                 onOpenAuth = vm::openAuthScreenFromGuest,
                                 onOpenOwnProfile = { vm.selectTab(MainTab.PROFILE) },
@@ -252,6 +254,7 @@ fun MainShellScreen(
                                 onGameClick = vm::openGameDetails,
                                 onPlayerClick = vm::openPlayerProfile,
                                 onCatalogItemClick = vm::selectDiscoverCatalogItem,
+                                onTryOnItem = { item -> vm.tryOnCatalogItem(item, switchToAvatarTab = true) },
                             )
 
                             MainTab.AVATAR -> AvatarEditorScreen(
@@ -260,6 +263,10 @@ fun MainShellScreen(
                                 onSetViewMode = vm::setAvatarViewMode,
                                 onSetSubMode = vm::setAvatarSubMode,
                                 onSetAnimation = vm::setAvatarAnimation,
+                                onPlayEmote = { preset -> vm.playOfficialEmote(preset, inWorld = false) },
+                                onLoadCustomRbxAsset = { uri -> vm.loadCustomRbxAssetAnimation(uri, inWorld = false) },
+                                onStopActionAnimation = { vm.stopAvatarActionAnimation(inWorld = false) },
+                                onAnimationStateInfo = vm::onAvatarAnimationStateInfo,
                                 onRefresh3D = { vm.fetchRealSelf3DModel() },
                                 onSelectCategory = vm::selectAvatarCategory,
                                 onSetAvatarType = vm::setDraftAvatarType,
@@ -268,6 +275,7 @@ fun MainShellScreen(
                                 onResetScales = vm::resetDraftScales,
                                 onToggleAsset = vm::toggleDraftAsset,
                                 onSelectCatalogItem = vm::selectCatalogItemDetail,
+                                onTryOnCatalogItem = { item -> vm.tryOnCatalogItem(item, switchToAvatarTab = false) },
                                 onSaveChanges = vm::saveAvatarChanges,
                                 onResetChanges = vm::resetAvatarDraft,
                                 onOpenAuth = vm::openAuthScreenFromGuest,
@@ -338,8 +346,20 @@ fun MainShellScreen(
                 isLoadingRecommendations = uiState.isLoadingRelated,
                 onSelectRecommendation = vm::openGameDetails,
                 onCreatorClick = vm::openPlayerProfile,
-                onStartBetaTest = vm::startBetaGameEntryTest,
+                onPlayGame = vm::enterRuBloxWorld,
                 onDismiss = vm::closeGameDetails,
+            )
+        }
+
+        uiState.activeWorld?.let { worldSession ->
+            RuBloxWorldScreen(
+                session = worldSession,
+                onPlayPresetEmote = { preset -> vm.playOfficialEmote(preset, inWorld = true) },
+                onLoadCustomRbxAsset = { uri -> vm.loadCustomRbxAssetAnimation(uri, inWorld = true) },
+                onStopEmote = { vm.stopAvatarActionAnimation(inWorld = true) },
+                onSwitchRigType = vm::switchWorldRigType,
+                onExit = vm::exitRuBloxWorld,
+                modifier = Modifier.fillMaxSize(),
             )
         }
 
