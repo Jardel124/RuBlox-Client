@@ -17,7 +17,6 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.max
-import kotlin.math.sin
 
 private class GpuMeshGroup(
     val vertexBuffer: FloatBuffer,
@@ -28,20 +27,28 @@ private class GpuMeshGroup(
     val alpha: Float,
     val textureId: Int,
     val isShadow: Boolean,
-    val isProceduralFace: Boolean,
+    val isDoubleSided: Boolean,
+)
+
+private class GpuPartNode(
+    val partName: String,
+    val groups: List<GpuMeshGroup>,
+)
+
+private class GpuAccessoryNode(
+    val accessory: AttachedAccessoryNode,
+    val groups: List<GpuMeshGroup>,
 )
 
 /**
- * Hardware-accelerated OpenGL ES 2.0 renderer for real Roblox 3D OBJ/MTL avatars
- * and high-fidelity R6/R15 rigs.
- * Fixes from v0.0.1.2:
- * - Alpha blending & cutout discard (`alpha < 0.08`) for hair, eyelashes, face decals, and floor shadow.
- * - Safe GLSL normal normalization preventing NaN black triangles.
- * - Double-sided rendering on real OBJ meshes (`GL_CULL_FACE` disabled for thin cloth/hair).
- * - Front-facing initial yaw from Roblox `avatar-3d` manifest camera.
- * - Crisp procedural classic Roblox face texture (zero external dependency).
- * - Studio 3-point lighting with subtle rim highlight + idle breathing motion.
- * - Downsampled bitmap decoding (<= 1024px) to protect memory on modest devices.
+ * Hardware-accelerated OpenGL ES 2.0 renderer supporting:
+ * - Articulated R6 (6 parts) & R15 (15 parts) rigs driven every frame by [AvatarAnimator] + [RigSolver]
+ *   with exact hierarchical `Motor6D` (`C0 * Transform * inverse(C1)`) matrices.
+ * - Real per-asset 3D OBJ/MTL/texture accessories anchored directly to their parent `RigPart`.
+ * - Full whole-avatar real OBJ/MTL/texture models fetched from `thumbnails.roblox.com/v1/users/avatar-3d`.
+ * - Real Roblox Face & T-Shirt textures with clean procedural fallback when absent.
+ * - Two-pass opaque/transparent rendering, alpha cutout discard, 3-point studio lighting, and
+ *   downsampled texture decoding (<= 1024px) for modest Android devices.
  */
 class Avatar3DRenderer(
     private var bgR: Float = 0.08f,
@@ -54,9 +61,16 @@ class Avatar3DRenderer(
     @Volatile var zoomFactor: Float = 1.0f
     @Volatile var autoRotate: Boolean = true
 
+    private val animator = AvatarAnimator()
     private val pendingModel = AtomicReference<ParsedAvatarModel?>(null)
+    private val pendingAnimState = AtomicReference<Pair<AnimationState, Boolean>?>(null)
+
     private var activeModel: ParsedAvatarModel? = null
-    private val gpuGroups = mutableListOf<GpuMeshGroup>()
+    private var activeRig: ArticulatedAvatarRig? = null
+    private val gpuStaticGroups = mutableListOf<GpuMeshGroup>()
+    private val gpuRigParts = mutableListOf<GpuPartNode>()
+    private val gpuAccessories = mutableListOf<GpuAccessoryNode>()
+    private var gpuFloorShadow: GpuMeshGroup? = null
     private val allocatedTextureIds = mutableListOf<Int>()
 
     private var program = 0
@@ -73,12 +87,13 @@ class Avatar3DRenderer(
 
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
-    private val modelMatrix = FloatArray(16)
-    private val tempMatrix = FloatArray(16)
+    private val cameraModelMatrix = FloatArray(16)
+    private val finalModelMatrix = FloatArray(16)
+    private val vpMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
+    private val shadowMatrix = FloatArray(16)
 
     private var lastFrameMs = 0L
-    private var elapsedSeconds = 0f
     private var userInteracted = false
 
     fun setBackgroundColor(r: Float, g: Float, b: Float) {
@@ -87,6 +102,10 @@ class Avatar3DRenderer(
 
     fun submitModel(model: ParsedAvatarModel) {
         pendingModel.set(model)
+    }
+
+    fun setAnimation(state: AnimationState, playing: Boolean) {
+        pendingAnimState.set(state to playing)
     }
 
     fun markUserInteracted() {
@@ -108,7 +127,10 @@ class Avatar3DRenderer(
             GLES20.glDeleteTextures(ids.size, ids, 0)
             allocatedTextureIds.clear()
         }
-        gpuGroups.clear()
+        gpuStaticGroups.clear()
+        gpuRigParts.clear()
+        gpuAccessories.clear()
+        gpuFloorShadow = null
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -152,69 +174,140 @@ class Avatar3DRenderer(
         val now = System.currentTimeMillis()
         val dt = ((now - lastFrameMs).coerceIn(0L, 64L)) / 1000f
         lastFrameMs = now
-        elapsedSeconds += dt
+
+        pendingAnimState.getAndSet(null)?.let { (state, playing) ->
+            if (playing) {
+                animator.play(state, blendTimeSeconds = 0.22f, force = true)
+            } else {
+                animator.play(state, blendTimeSeconds = 0.05f, force = true)
+                animator.stop()
+            }
+        }
 
         pendingModel.getAndSet(null)?.let { newModel ->
             val wasDifferentType = activeModel?.isRealObjMesh != newModel.isRealObjMesh
             uploadModelToGpu(newModel)
+            newModel.articulatedRig?.let { animator.setRigType(it.rigType) }
             if (!userInteracted || wasDifferentType) {
                 yawDegrees = newModel.initialYawDegrees
             }
         }
 
         if (autoRotate) {
-            yawDegrees = (yawDegrees + dt * 14f) % 360f
+            yawDegrees = (yawDegrees + dt * 12f) % 360f
         }
 
         GLES20.glClearColor(bgR, bgG, bgB, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         val model = activeModel ?: return
-        if (gpuGroups.isEmpty()) return
-
-        // Disable face culling on real OBJ meshes so thin hair/capes render cleanly from both sides
-        if (model.isRealObjMesh) {
-            GLES20.glDisable(GLES20.GL_CULL_FACE)
-        } else {
-            GLES20.glEnable(GLES20.GL_CULL_FACE)
-            GLES20.glCullFace(GLES20.GL_BACK)
-        }
-
-        val baseDist = model.recommendedDistance
-        val dist = baseDist / zoomFactor.coerceIn(0.45f, 2.3f)
-        val bobY = sin(elapsedSeconds * 1.8f) * 0.035f
+        val dist = model.recommendedDistance / zoomFactor.coerceIn(0.45f, 2.3f)
         Matrix.setLookAtM(viewMatrix, 0, 0f, 0.45f, dist, 0f, -0.05f, 0f, 0f, 1f, 0f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.rotateM(modelMatrix, 0, pitchDegrees.coerceIn(-40f, 50f), 1f, 0f, 0f)
-        Matrix.rotateM(modelMatrix, 0, yawDegrees, 0f, 1f, 0f)
-        Matrix.translateM(modelMatrix, 0, 0f, bobY, 0f)
-
-        Matrix.multiplyMM(tempMatrix, 0, viewMatrix, 0, modelMatrix, 0)
-        Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, tempMatrix, 0)
+        Matrix.setIdentityM(cameraModelMatrix, 0)
+        Matrix.rotateM(cameraModelMatrix, 0, pitchDegrees.coerceIn(-40f, 50f), 1f, 0f, 0f)
+        Matrix.rotateM(cameraModelMatrix, 0, yawDegrees, 0f, 1f, 0f)
 
         GLES20.glUseProgram(program)
-        GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
 
-        // Pass 1: Opaque geometry first (correct depth writes)
-        for (group in gpuGroups) {
+        val rig = activeRig
+        if (rig != null && gpuRigParts.isNotEmpty()) {
+            drawArticulatedRig(rig, dt)
+        } else if (gpuStaticGroups.isNotEmpty()) {
+            drawStaticModel(model)
+        }
+    }
+
+    private fun drawArticulatedRig(rig: ArticulatedAvatarRig, dt: Float) {
+        val snapshot = animator.update(dt)
+        val partWorld = RigSolver.solveWorldMatrices(rig, snapshot.jointTransforms, snapshot.rootTransform)
+
+        // Pass 1: opaque rig parts and accessories
+        for (node in gpuRigParts) {
+            val localWorld = partWorld[node.partName] ?: continue
+            Mat4.multiply(cameraModelMatrix, localWorld, finalModelMatrix)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
+            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            for (g in node.groups) {
+                if (g.alpha < 0.98f) continue
+                drawGroup(g)
+            }
+        }
+        for (accNode in gpuAccessories) {
+            val accWorld = RigSolver.solveAccessoryWorldMatrix(accNode.accessory, partWorld)
+            Mat4.multiply(cameraModelMatrix, accWorld, finalModelMatrix)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
+            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            for (g in accNode.groups) {
+                if (g.alpha < 0.98f) continue
+                drawGroup(g)
+            }
+        }
+
+        // Pass 2: transparent parts/accessories + grounded studio contact shadow
+        GLES20.glDepthMask(false)
+        for (node in gpuRigParts) {
+            val localWorld = partWorld[node.partName] ?: continue
+            Mat4.multiply(cameraModelMatrix, localWorld, finalModelMatrix)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
+            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            for (g in node.groups) {
+                if (g.alpha >= 0.98f) continue
+                drawGroup(g)
+            }
+        }
+        for (accNode in gpuAccessories) {
+            val accWorld = RigSolver.solveAccessoryWorldMatrix(accNode.accessory, partWorld)
+            Mat4.multiply(cameraModelMatrix, accWorld, finalModelMatrix)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
+            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            for (g in accNode.groups) {
+                if (g.alpha >= 0.98f) continue
+                drawGroup(g)
+            }
+        }
+        gpuFloorShadow?.let { shadow ->
+            System.arraycopy(cameraModelMatrix, 0, shadowMatrix, 0, 16)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, shadowMatrix, 0)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, shadowMatrix, 0)
+            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            drawGroup(shadow)
+        }
+        GLES20.glDepthMask(true)
+    }
+
+    private fun drawStaticModel(model: ParsedAvatarModel) {
+        val snapshot = animator.update(0.016f)
+        Mat4.multiply(cameraModelMatrix, snapshot.rootTransform, finalModelMatrix)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
+        GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+
+        for (group in gpuStaticGroups) {
             if (group.isShadow || group.alpha < 0.98f) continue
             drawGroup(group)
         }
-        // Pass 2: Transparent / shadow geometry (no depth overwrite artifacts)
         GLES20.glDepthMask(false)
-        for (group in gpuGroups) {
+        for (group in gpuStaticGroups) {
             if (!group.isShadow && group.alpha >= 0.98f) continue
-            if (group.isShadow) {
-                GLES20.glDisable(GLES20.GL_CULL_FACE)
-            }
             drawGroup(group)
         }
         GLES20.glDepthMask(true)
     }
 
     private fun drawGroup(group: GpuMeshGroup) {
+        if (group.isDoubleSided || group.isShadow) {
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
+        } else {
+            GLES20.glEnable(GLES20.GL_CULL_FACE)
+            GLES20.glCullFace(GLES20.GL_BACK)
+        }
+
         val strideBytes = 8 * 4
         group.vertexBuffer.position(0)
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, strideBytes, group.vertexBuffer)
@@ -247,48 +340,127 @@ class Avatar3DRenderer(
     private fun uploadModelToGpu(model: ParsedAvatarModel) {
         releaseResources()
         activeModel = model
-
+        activeRig = model.articulatedRig
         val texIdCache = mutableMapOf<String, Int>()
-        for (group in model.groups) {
-            val byteBuf = ByteBuffer.allocateDirect(group.vertices.size * 4)
-                .order(ByteOrder.nativeOrder())
-                .asFloatBuffer()
-                .apply {
-                    put(group.vertices)
-                    position(0)
-                }
 
-            val texHash = group.material.textureHash
-            val texId = when {
-                group.material.isProceduralFace || texHash == RobloxRigBuilder.PROCEDURAL_FACE_KEY -> {
-                    texIdCache.getOrPut(RobloxRigBuilder.PROCEDURAL_FACE_KEY) {
-                        uploadBitmapToGl(createClassicFaceBitmap())
+        val rig = model.articulatedRig
+        if (rig != null) {
+            preuploadRigCompositeTextures(rig, texIdCache)
+            rig.parts.values.forEach { part ->
+                if (part.localGroups.isNotEmpty()) {
+                    val uploaded = part.localGroups.map { g ->
+                        toGpuGroup(g, model.textureFiles, texIdCache, doubleSided = false)
                     }
+                    gpuRigParts.add(GpuPartNode(part.name, uploaded))
                 }
-                !texHash.isNullOrBlank() -> {
-                    texIdCache.getOrPut(texHash) {
-                        val filePath = model.textureFiles[texHash]
-                            ?: model.textureFiles[texHash.lowercase()]
-                        if (filePath != null) loadTextureFromFile(filePath) else 0
-                    }
+            }
+            rig.accessories.forEach { acc ->
+                val uploaded = acc.groups.map { g ->
+                    toGpuGroup(g, model.textureFiles, texIdCache, doubleSided = acc.isRealAssetMesh)
                 }
-                else -> 0
+                gpuAccessories.add(GpuAccessoryNode(acc, uploaded))
+            }
+            model.groups.firstOrNull { it.materialName == "floor_shadow" }?.let { sh ->
+                gpuFloorShadow = toGpuGroup(sh, model.textureFiles, texIdCache, doubleSided = true)
+            }
+        } else {
+            for (group in model.groups) {
+                gpuStaticGroups.add(
+                    toGpuGroup(group, model.textureFiles, texIdCache, doubleSided = model.isRealObjMesh)
+                )
+            }
+        }
+    }
+
+    private fun preuploadRigCompositeTextures(
+        rig: ArticulatedAvatarRig,
+        texIdCache: MutableMap<String, Int>,
+    ) {
+        val shirtPath = rig.shirtTexturePath
+        val pantsPath = rig.pantsTexturePath
+        if (shirtPath.isNullOrBlank() && pantsPath.isNullOrBlank()) return
+
+        val shirtBmp = shirtPath?.let { decodeSampledBitmap(it, 1024) }
+        val pantsBmp = pantsPath?.let { decodeSampledBitmap(it, 1024) }
+        try {
+            val colors = rig.skinColorsRgb
+            val dstRect = android.graphics.Rect(0, 0, 585, 559)
+
+            fun uploadComposite(key: String, skinArgb: Int, includePants: Boolean, includeShirt: Boolean) {
+                val bmp = Bitmap.createBitmap(585, 559, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                canvas.drawColor(skinArgb or 0xFF000000.toInt())
+                if (includePants && pantsBmp != null) {
+                    canvas.drawBitmap(pantsBmp, null, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
+                }
+                if (includeShirt && shirtBmp != null) {
+                    canvas.drawBitmap(shirtBmp, null, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
+                }
+                texIdCache[key] = uploadBitmapToGl(bmp)
             }
 
-            gpuGroups.add(
-                GpuMeshGroup(
-                    vertexBuffer = byteBuf,
-                    vertexCount = group.vertexCount,
-                    r = group.material.diffuseR,
-                    g = group.material.diffuseG,
-                    b = group.material.diffuseB,
-                    alpha = group.material.alpha,
-                    textureId = texId,
-                    isShadow = group.materialName == "floor_shadow",
-                    isProceduralFace = group.material.isProceduralFace,
-                )
-            )
+            uploadComposite(RobloxRigBuilder.COMPOSITE_TORSO_KEY, colors.torso, includePants = true, includeShirt = true)
+            if (shirtBmp != null) {
+                uploadComposite(RobloxRigBuilder.COMPOSITE_LEFT_ARM_KEY, colors.leftArm, includePants = false, includeShirt = true)
+                uploadComposite(RobloxRigBuilder.COMPOSITE_RIGHT_ARM_KEY, colors.rightArm, includePants = false, includeShirt = true)
+            }
+            if (pantsBmp != null) {
+                uploadComposite(RobloxRigBuilder.COMPOSITE_LEFT_LEG_KEY, colors.leftLeg, includePants = true, includeShirt = false)
+                uploadComposite(RobloxRigBuilder.COMPOSITE_RIGHT_LEG_KEY, colors.rightLeg, includePants = true, includeShirt = false)
+            }
+        } finally {
+            shirtBmp?.recycle()
+            pantsBmp?.recycle()
         }
+    }
+
+    private fun toGpuGroup(
+        group: MeshGroup,
+        textureFiles: Map<String, String>,
+        texIdCache: MutableMap<String, Int>,
+        doubleSided: Boolean,
+    ): GpuMeshGroup {
+        val byteBuf = ByteBuffer.allocateDirect(group.vertices.size * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+            .apply {
+                put(group.vertices)
+                position(0)
+            }
+
+        val texHash = group.material.textureHash
+        val texId = when {
+            group.material.isProceduralFace || texHash == RobloxRigBuilder.PROCEDURAL_FACE_KEY -> {
+                texIdCache.getOrPut(RobloxRigBuilder.PROCEDURAL_FACE_KEY) {
+                    uploadBitmapToGl(createClassicFaceBitmap())
+                }
+            }
+            texHash == RobloxRigBuilder.REAL_FACE_TEXTURE_KEY -> {
+                texIdCache.getOrPut(texHash) {
+                    val filePath = textureFiles[texHash]
+                    if (filePath != null) loadFaceTextureFromFile(filePath) else 0
+                }
+            }
+            !texHash.isNullOrBlank() -> {
+                texIdCache.getOrPut(texHash) {
+                    val filePath = textureFiles[texHash] ?: textureFiles[texHash.lowercase()]
+                    if (filePath != null) loadTextureFromFile(filePath) else 0
+                }
+            }
+            else -> 0
+        }
+
+        return GpuMeshGroup(
+            vertexBuffer = byteBuf,
+            vertexCount = group.vertexCount,
+            r = group.material.diffuseR,
+            g = group.material.diffuseG,
+            b = group.material.diffuseB,
+            alpha = group.material.alpha,
+            textureId = texId,
+            isShadow = group.materialName == "floor_shadow",
+            isDoubleSided = doubleSided || group.materialName == "classic_face" || group.materialName == "tshirt_print",
+        )
     }
 
     private fun createClassicFaceBitmap(): Bitmap {
@@ -305,14 +477,11 @@ class Avatar3DRenderer(
             color = Color.argb(230, 255, 255, 255)
             style = Paint.Style.FILL
         }
-
-        // Authentic classic Roblox eyes (rounded vertical ovals with subtle shine)
         canvas.drawOval(RectF(72f, 78f, 102f, 122f), paint)
         canvas.drawOval(RectF(154f, 78f, 184f, 122f), paint)
         canvas.drawCircle(91f, 92f, 6f, highlight)
         canvas.drawCircle(173f, 92f, 6f, highlight)
 
-        // Clean classic Roblox smile curve
         val smilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(20, 22, 26)
             style = Paint.Style.STROKE
@@ -323,19 +492,55 @@ class Avatar3DRenderer(
         return bmp
     }
 
-    private fun loadTextureFromFile(path: String): Int {
+    private fun decodeSampledBitmap(path: String, maxAllowedDim: Int): Bitmap? {
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, boundsOpts)
         var sample = 1
         val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
-        while (maxDim / sample > 1024) {
+        while (maxDim / sample > maxAllowedDim) {
             sample *= 2
         }
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val bitmap = BitmapFactory.decodeFile(path, opts) ?: return 0
+        return BitmapFactory.decodeFile(path, opts)
+    }
+
+    private fun loadFaceTextureFromFile(path: String): Int {
+        val bmp = decodeSampledBitmap(path, 512) ?: return 0
+        val corner = bmp.getPixel(0, 0)
+        val cornerAlpha = Color.alpha(corner)
+        // If thumbnail fallback returned a uniform opaque studio background, key it out cleanly
+        if (cornerAlpha > 235) {
+            val cr = Color.red(corner)
+            val cg = Color.green(corner)
+            val cb = Color.blue(corner)
+            val maxSpread = maxOf(kotlin.math.abs(cr - cg), kotlin.math.abs(cg - cb), kotlin.math.abs(cr - cb))
+            if (cr > 205 && cg > 205 && cb > 205 && maxSpread < 16) {
+                val mutable = if (bmp.isMutable) bmp else bmp.copy(Bitmap.Config.ARGB_8888, true).also { bmp.recycle() }
+                val w = mutable.width
+                val h = mutable.height
+                val pixels = IntArray(w * h)
+                mutable.getPixels(pixels, 0, w, 0, 0, w, h)
+                for (idx in pixels.indices) {
+                    val p = pixels[idx]
+                    val dr = kotlin.math.abs(Color.red(p) - cr)
+                    val dg = kotlin.math.abs(Color.green(p) - cg)
+                    val db = kotlin.math.abs(Color.blue(p) - cb)
+                    if (dr <= 18 && dg <= 18 && db <= 18) {
+                        pixels[idx] = Color.TRANSPARENT
+                    }
+                }
+                mutable.setPixels(pixels, 0, w, 0, 0, w, h)
+                return uploadBitmapToGl(mutable)
+            }
+        }
+        return uploadBitmapToGl(bmp)
+    }
+
+    private fun loadTextureFromFile(path: String): Int {
+        val bitmap = decodeSampledBitmap(path, 1024) ?: return 0
         return uploadBitmapToGl(bitmap)
     }
 

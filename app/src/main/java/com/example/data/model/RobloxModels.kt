@@ -244,6 +244,82 @@ sealed class Avatar3DLoadResult {
     data class Unavailable(val message: String) : Avatar3DLoadResult()
 }
 
+data class LoadedAsset3DMesh(
+    val assetId: Long,
+    val objContent: String,
+    val mtlContent: String,
+    val textureFiles: Map<String, String>,
+)
+
+data class ParsedAccessorySpec(
+    val assetId: Long,
+    val attachmentName: String? = null,
+    val attachmentPos: Vec3Data = Vec3Data(0f, 0f, 0f),
+    val meshScale: Vec3Data = Vec3Data(1f, 1f, 1f),
+    val meshId: Long? = null,
+    val textureId: Long? = null,
+)
+
+data class AvatarVisualAssets(
+    val asset3DMeshes: Map<Long, LoadedAsset3DMesh> = emptyMap(),
+    val accessorySpecs: Map<Long, ParsedAccessorySpec> = emptyMap(),
+    val faceTexturePath: String? = null,
+    val tShirtTexturePath: String? = null,
+    val shirtTexturePath: String? = null,
+    val pantsTexturePath: String? = null,
+    val unavailableAssetIds: Set<Long> = emptySet(),
+    val restrictedCount: Int = 0,
+)
+
+data class PublicGameServer(
+    val jobId: String,
+    val playing: Int,
+    val maxPlayers: Int,
+    val fps: Float?,
+    val pingMs: Int?,
+    val name: String? = null,
+)
+
+data class ServerEndpointTarget(
+    val address: String,
+    val port: Int,
+    val isUdmuxProxy: Boolean,
+    val dataCenterId: Int? = null,
+)
+
+data class ServerUdpProbeResult(
+    val targetAddress: String,
+    val targetPort: Int,
+    val isUdmuxProxy: Boolean,
+    val pongReceived: Boolean,
+    val handshakeReplyReceived: Boolean,
+    val rttMs: Long?,
+    val summary: String,
+)
+
+sealed interface GameJoinProbeResult {
+    data class TicketIssued(
+        val httpStatus: Int,
+        val internalStatus: Int,
+        val hasJobId: Boolean,
+        val hasJoinScriptUrl: Boolean,
+        val hasAuthenticationTicket: Boolean,
+        val queuePosition: Int,
+        val message: String?,
+        val serverTarget: ServerEndpointTarget? = null,
+        val udpProbe: ServerUdpProbeResult? = null,
+    ) : GameJoinProbeResult
+
+    data class Rejected(
+        val httpStatus: Int,
+        val internalStatus: Int?,
+        val reason: String,
+    ) : GameJoinProbeResult
+
+    data class AuthRequired(val reason: String) : GameJoinProbeResult
+    data class NetworkError(val reason: String) : GameJoinProbeResult
+}
+
 // --- BrickColor Palette (authentic Roblox skin/body tone IDs) ---
 
 data class BrickColorEntry(val id: Int, val name: String, val hex: Long)

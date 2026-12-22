@@ -208,6 +208,94 @@ data class Vec3Dto(
     val z: Float? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class Assets3DBatchResponse(
+    val data: List<Asset3DItemDto>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class Asset3DItemDto(
+    val targetId: Long? = null,
+    val state: String? = null,
+    val imageUrl: String? = null,
+    val version: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AssetDeliveryV2Response(
+    val locations: List<AssetLocationDto>? = null,
+    val assetTypeId: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AssetLocationDto(
+    val assetFormat: String? = null,
+    val location: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PublicServersResponse(
+    val nextPageCursor: String? = null,
+    val data: List<PublicServerDto>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PublicServerDto(
+    val id: String? = null,
+    val maxPlayers: Int? = null,
+    val playing: Int? = null,
+    val fps: Float? = null,
+    val ping: Int? = null,
+    val name: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class GameJoinRequestBody(
+    val placeId: Long,
+    val gameJoinAttemptId: String,
+    val isTeleport: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class GameJoinInstanceRequestBody(
+    val placeId: Long,
+    val gameId: String,
+    val gameJoinAttemptId: String,
+    val isTeleport: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class GameJoinResponseDto(
+    val jobId: String? = null,
+    val status: Int? = null,
+    val joinScriptUrl: String? = null,
+    val authenticationUrl: String? = null,
+    val authenticationTicket: String? = null,
+    val message: String? = null,
+    val queuePosition: Int? = null,
+    val joinScript: JoinScriptDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class JoinScriptDto(
+    val MachineAddress: String? = null,
+    val ServerPort: Int? = null,
+    val UdmuxEndpoints: List<UdmuxEndpointDto>? = null,
+    val DataCenterId: Int? = null,
+    val JobId: String? = null,
+    val SessionId: String? = null,
+    val PlaceId: Long? = null,
+    val UniverseId: Long? = null,
+    val PingUrl: String? = null,
+    val PingInterval: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class UdmuxEndpointDto(
+    val Address: String? = null,
+    val Port: Int? = null,
+)
+
 // --- Users, Friends, Presence ---
 
 @JsonClass(generateAdapter = true)

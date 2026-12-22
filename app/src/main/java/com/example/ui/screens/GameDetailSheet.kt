@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -60,6 +61,7 @@ fun GameDetailBottomSheet(
     isLoadingRecommendations: Boolean,
     onSelectRecommendation: (RobloxGame) -> Unit,
     onCreatorClick: (Long) -> Unit,
+    onStartBetaTest: (RobloxGame) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -141,6 +143,22 @@ fun GameDetailBottomSheet(
                 Text(
                     text = stringResource(R.string.btn_play),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+
+            OutlinedButton(
+                onClick = { onStartBetaTest(game) },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(48.dp)
+                    .testTag("btn_beta_rust_test"),
+            ) {
+                Text(
+                    text = stringResource(R.string.btn_beta_rust_test),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
 

@@ -44,6 +44,19 @@ class AssetCacheManager(
         downloadAndCache("h_$hash", url)
     }
 
+    suspend fun fetchFileByUrl(url: String): File? = withContext(Dispatchers.IO) {
+        if (!RobloxDomainValidator.isOfficialRbxCdnHttpsUrl(url)) return@withContext null
+        val key = "img_${url.hashCode().toUInt()}"
+        downloadAndCache(key, url)
+    }
+
+    suspend fun fetchRawBytesByUrl(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (!RobloxDomainValidator.isOfficialRbxCdnHttpsUrl(url)) return@withContext null
+        val key = "raw_${url.hashCode().toUInt()}"
+        val file = downloadAndCache(key, url) ?: return@withContext null
+        runCatching { file.readBytes() }.getOrNull()
+    }
+
     private suspend fun downloadAndCache(safeKey: String, url: String): File? {
         val mutex = locks.computeIfAbsent(safeKey) { Mutex() }
         return mutex.withLock {

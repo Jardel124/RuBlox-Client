@@ -42,6 +42,8 @@ fun Avatar3DViewport(
     stageBackground: Color? = null,
     shape: Shape = RectangleShape,
     badgeText: String? = null,
+    animationState: AnimationState = AnimationState.IDLE,
+    isAnimationPlaying: Boolean = true,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -57,6 +59,10 @@ fun Avatar3DViewport(
 
     LaunchedEffect(model) {
         renderer.submitModel(model)
+    }
+
+    LaunchedEffect(animationState, isAnimationPlaying) {
+        renderer.setAnimation(animationState, isAnimationPlaying)
     }
 
     val glView = remember {

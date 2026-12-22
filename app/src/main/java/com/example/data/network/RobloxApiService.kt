@@ -141,6 +141,44 @@ interface RobloxApiService {
         @Header("Cookie") cookieHeader: String? = null,
     ): Response<Avatar3DEndpointResponse>
 
+    @GET("https://thumbnails.roblox.com/v1/assets-thumbnail-3d")
+    suspend fun getAssetThumbnail3D(
+        @Query("assetId") assetId: Long,
+        @Header("Cookie") cookieHeader: String? = null,
+    ): Response<com.example.data.model.Asset3DItemDto>
+
+    @GET("https://assetdelivery.roblox.com/v2/assetId/{assetId}")
+    suspend fun getAssetDeliveryV2(
+        @Path("assetId") assetId: Long,
+        @Header("Cookie") cookieHeader: String? = null,
+    ): Response<com.example.data.model.AssetDeliveryV2Response>
+
+    @GET("https://games.roblox.com/v1/games/{placeId}/servers/Public")
+    suspend fun getPublicGameServers(
+        @Path("placeId") placeId: Long,
+        @Query("sortOrder") sortOrder: String = "Desc",
+        @Query("limit") limit: Int = 10,
+        @Query("excludeFullGames") excludeFullGames: Boolean = false,
+    ): Response<com.example.data.model.PublicServersResponse>
+
+    @POST("https://gamejoin.roblox.com/v1/join-game")
+    suspend fun requestGameJoin(
+        @Header("Cookie") cookieHeader: String,
+        @Header("Referer") referer: String,
+        @Header("Origin") origin: String = "https://www.roblox.com",
+        @Header("User-Agent") userAgent: String = "Roblox/WinInet",
+        @Body body: com.example.data.model.GameJoinRequestBody,
+    ): Response<com.example.data.model.GameJoinResponseDto>
+
+    @POST("https://gamejoin.roblox.com/v1/join-game-instance")
+    suspend fun requestGameJoinInstance(
+        @Header("Cookie") cookieHeader: String,
+        @Header("Referer") referer: String,
+        @Header("Origin") origin: String = "https://www.roblox.com",
+        @Header("User-Agent") userAgent: String = "Roblox/WinInet",
+        @Body body: com.example.data.model.GameJoinInstanceRequestBody,
+    ): Response<com.example.data.model.GameJoinResponseDto>
+
     // --- Users ---
 
     @GET("https://users.roblox.com/v1/users/authenticated")

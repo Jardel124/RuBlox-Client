@@ -99,12 +99,12 @@ enum class AvatarAssetSlot {
 }
 
 data class ResolvedBodyColorsRgb(
-    val head: Int,
-    val torso: Int,
-    val rightArm: Int,
-    val leftArm: Int,
-    val rightLeg: Int,
-    val leftLeg: Int,
+    val head: Int = 0xFFF5CD30.toInt(),
+    val torso: Int = 0xFF0D69AC.toInt(),
+    val rightArm: Int = 0xFFF5CD30.toInt(),
+    val leftArm: Int = 0xFFF5CD30.toInt(),
+    val rightLeg: Int = 0xFFA4BD47.toInt(),
+    val leftLeg: Int = 0xFFA4BD47.toInt(),
 )
 
 data class AvatarLook(

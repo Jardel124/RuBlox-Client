@@ -57,8 +57,9 @@ object RobloxNetworkModule {
                     original.method.equals("PATCH", ignoreCase = true) ||
                     original.method.equals("DELETE", ignoreCase = true)
 
+                val ua = original.header("User-Agent") ?: USER_AGENT
                 val builder = original.newBuilder()
-                    .header("User-Agent", USER_AGENT)
+                    .header("User-Agent", ua)
                     .header("Accept", "application/json")
 
                 if (!isOfficial) {
@@ -86,7 +87,7 @@ object RobloxNetworkModule {
                         csrfTokenRef.set(freshToken)
                         response.close()
                         val retryRequest = original.newBuilder()
-                            .header("User-Agent", USER_AGENT)
+                            .header("User-Agent", ua)
                             .header("Accept", "application/json")
                             .header("X-CSRF-TOKEN", freshToken)
                             .build()

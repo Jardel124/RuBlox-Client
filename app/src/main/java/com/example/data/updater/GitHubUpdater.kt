@@ -23,11 +23,10 @@ import java.util.concurrent.TimeUnit
 object UpdateConfig {
     const val CURRENT_VERSION = "0.0.2.1"
     /**
-     * Configure here when the official RuBlox GitHub repository is defined,
-     * e.g. "owner/repo". Left blank until defined so no fake releases are invented.
-     * Users can also enter their repository in Perfil → Atualizações.
+     * Official RuBlox-Client GitHub repository for release update checks.
+     * Users can still override this in Perfil → Atualizações.
      */
-    const val DEFAULT_GITHUB_REPO = ""
+    const val DEFAULT_GITHUB_REPO = "Jardel124/RuBlox-Client"
     const val MAX_APK_BYTES = 160L * 1024L * 1024L
 }
 

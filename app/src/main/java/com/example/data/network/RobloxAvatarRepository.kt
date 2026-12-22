@@ -244,6 +244,380 @@ class RobloxAvatarRepository(
         }
     }
 
+    /**
+     * Fetches real Roblox 3D assets (accessories, hats, hair, custom body parts) via
+     * `thumbnails.roblox.com/v1/assets-thumbnail-3d` (with Pending polling) +
+     * `assetdelivery.roblox.com/v2/assetId/{id}` XML resolution for exact AttachmentPos,
+     * real 585x559 Classic Shirt & Pants PNG templates, and transparent Face & T-Shirt decals.
+     * Transparently tracks unavailable/restricted asset IDs.
+     */
+    suspend fun fetchAvatarVisualAssets(
+        config: AvatarConfig,
+        cookie: String?,
+    ): com.example.data.model.AvatarVisualAssets = withContext(Dispatchers.IO) {
+        val cookieHeader = cookie?.let { ".ROBLOSECURITY=$it" }
+        val meshTargets = config.wearingAssets.filter { item ->
+            when (com.example.data.model.AvatarAssetSlot.fromAssetTypeId(item.assetTypeId)) {
+                com.example.data.model.AvatarAssetSlot.HAT,
+                com.example.data.model.AvatarAssetSlot.HAIR,
+                com.example.data.model.AvatarAssetSlot.FACE_ACCESSORY,
+                com.example.data.model.AvatarAssetSlot.NECK_ACCESSORY,
+                com.example.data.model.AvatarAssetSlot.SHOULDER_ACCESSORY,
+                com.example.data.model.AvatarAssetSlot.FRONT_ACCESSORY,
+                com.example.data.model.AvatarAssetSlot.BACK_ACCESSORY,
+                com.example.data.model.AvatarAssetSlot.WAIST_ACCESSORY,
+                com.example.data.model.AvatarAssetSlot.DYNAMIC_HEAD,
+                com.example.data.model.AvatarAssetSlot.HEAD,
+                -> true
+                else -> false
+            }
+        }.distinctBy { it.id }.take(12)
+
+        val faceItem = config.wearingAssets.firstOrNull {
+            com.example.data.model.AvatarAssetSlot.fromAssetTypeId(it.assetTypeId) == com.example.data.model.AvatarAssetSlot.FACE
+        }
+        val tShirtItem = config.wearingAssets.firstOrNull {
+            com.example.data.model.AvatarAssetSlot.fromAssetTypeId(it.assetTypeId) == com.example.data.model.AvatarAssetSlot.CLASSIC_TSHIRT
+        }
+        val shirtItem = config.wearingAssets.firstOrNull {
+            com.example.data.model.AvatarAssetSlot.fromAssetTypeId(it.assetTypeId) == com.example.data.model.AvatarAssetSlot.CLASSIC_SHIRT
+        }
+        val pantsItem = config.wearingAssets.firstOrNull {
+            com.example.data.model.AvatarAssetSlot.fromAssetTypeId(it.assetTypeId) == com.example.data.model.AvatarAssetSlot.CLASSIC_PANTS
+        }
+
+        val loadedMeshes = mutableMapOf<Long, com.example.data.model.LoadedAsset3DMesh>()
+        val accessorySpecs = mutableMapOf<Long, com.example.data.model.ParsedAccessorySpec>()
+        val unavailableIds = mutableSetOf<Long>()
+        var restrictedCount = 0
+
+        coroutineScope {
+            // 1. Fetch Accessory 3D OBJ/MTL (with Pending polling) + AssetDelivery XML specs + FileMesh fallback
+            val meshJobs = meshTargets.map { item ->
+                async {
+                    val xmlSpec = fetchAccessoryXmlSpec(item.id, cookieHeader)
+                    var (mesh, wasRestricted) = fetchAsset3DMeshWithPolling(item.id, cookieHeader)
+                    if (mesh == null && xmlSpec?.meshId != null) {
+                        val meshBytes = fetchAssetDeliveryBytes(xmlSpec.meshId, cookieHeader)
+                        val objStr = meshBytes?.takeIf { com.example.avatar3d.RobloxFileMeshParser.isRobloxFileMesh(it) }
+                            ?.let { com.example.avatar3d.RobloxFileMeshParser.toObjString(it) }
+                        if (!objStr.isNullOrBlank()) {
+                            val texKey = "rbx_tex_${xmlSpec.textureId ?: item.id}"
+                            val texPath = xmlSpec.textureId?.let { tid ->
+                                resolveClothingOrDecalPng(tid, cookieHeader)
+                            }
+                            val mtl = if (texPath != null) "newmtl rbx_mesh\nKd 1 1 1\nmap_Kd $texKey" else ""
+                            mesh = com.example.data.model.LoadedAsset3DMesh(
+                                assetId = item.id,
+                                objContent = objStr,
+                                mtlContent = mtl,
+                                textureFiles = if (texPath != null) mapOf(texKey to texPath) else emptyMap(),
+                            )
+                            wasRestricted = false
+                        }
+                    }
+                    Triple(item.id, Pair(mesh, xmlSpec), wasRestricted)
+                }
+            }
+
+            // 2. Fetch real underlying clothing & face transparent PNGs via AssetDelivery XML -> image CDN
+            val facePathDef = async {
+                faceItem?.let { resolveClothingOrDecalPng(it.id, cookieHeader) }
+            }
+            val tShirtPathDef = async {
+                tShirtItem?.let { resolveClothingOrDecalPng(it.id, cookieHeader) }
+            }
+            val shirtPathDef = async {
+                shirtItem?.let { resolveClothingOrDecalPng(it.id, cookieHeader) }
+            }
+            val pantsPathDef = async {
+                pantsItem?.let { resolveClothingOrDecalPng(it.id, cookieHeader) }
+            }
+
+            // Fallback thumbnails (420x420) if AssetDelivery XML requires cookie or fails for Face/T-Shirt
+            val thumbIds = listOfNotNull(faceItem?.id, tShirtItem?.id).distinct()
+            val thumbFallbackDef = async {
+                if (thumbIds.isEmpty()) emptyMap()
+                else runCatching {
+                    api.getAssetThumbnails(
+                        assetIds = thumbIds.joinToString(","),
+                        size = "420x420",
+                        format = "Png",
+                    )
+                }.getOrNull()?.body()?.data.orEmpty()
+                    .filter { it.targetId != null && !it.imageUrl.isNullOrBlank() }
+                    .associate { it.targetId!! to it.imageUrl!! }
+            }
+
+            meshJobs.forEach { job ->
+                val (assetId, pair, wasRestricted) = job.await()
+                val (mesh, xmlSpec) = pair
+                if (xmlSpec != null) {
+                    accessorySpecs[assetId] = xmlSpec
+                }
+                if (mesh != null) {
+                    loadedMeshes[assetId] = mesh
+                } else {
+                    unavailableIds.add(assetId)
+                    if (wasRestricted) restrictedCount++
+                }
+            }
+
+            val thumbUrls = thumbFallbackDef.await()
+            val resolvedFace = facePathDef.await() ?: faceItem?.id?.let { id ->
+                thumbUrls[id]?.let { assetCache.fetchFileByUrl(it)?.absolutePath }
+            }
+            val resolvedTShirt = tShirtPathDef.await() ?: tShirtItem?.id?.let { id ->
+                thumbUrls[id]?.let { assetCache.fetchFileByUrl(it)?.absolutePath }
+            }
+            val resolvedShirt = shirtPathDef.await()
+            val resolvedPants = pantsPathDef.await()
+
+            com.example.data.model.AvatarVisualAssets(
+                asset3DMeshes = loadedMeshes,
+                accessorySpecs = accessorySpecs,
+                faceTexturePath = resolvedFace,
+                tShirtTexturePath = resolvedTShirt,
+                shirtTexturePath = resolvedShirt,
+                pantsTexturePath = resolvedPants,
+                unavailableAssetIds = unavailableIds,
+                restrictedCount = restrictedCount,
+            )
+        }
+    }
+
+    private suspend fun fetchAsset3DMeshWithPolling(
+        assetId: Long,
+        cookieHeader: String?,
+    ): Pair<com.example.data.model.LoadedAsset3DMesh?, Boolean> {
+        try {
+            var resp = api.getAssetThumbnail3D(assetId, cookieHeader)
+            if (resp.code() == 401 || resp.code() == 403) {
+                return null to true
+            }
+            if (!resp.isSuccessful) {
+                return null to false
+            }
+            var payload = resp.body()
+            var pollAttempt = 0
+            while (payload?.state.equals("Pending", ignoreCase = true) && pollAttempt < 3) {
+                pollAttempt++
+                kotlinx.coroutines.delay(550L * pollAttempt)
+                resp = api.getAssetThumbnail3D(assetId, cookieHeader)
+                if (!resp.isSuccessful) break
+                payload = resp.body()
+            }
+            val manifestUrl = payload?.imageUrl
+            if (!payload?.state.equals("Completed", ignoreCase = true) || manifestUrl.isNullOrBlank()) {
+                return null to false
+            }
+            val manifestJson = assetCache.fetchTextByUrl(manifestUrl) ?: return null to false
+            val dto = manifestAdapter.fromJson(manifestJson) ?: return null to false
+            val objHash = dto.obj.orEmpty()
+            if (objHash.isBlank()) return null to false
+            val mtlHash = dto.mtl.orEmpty()
+            val objText = assetCache.fetchTextByHash(objHash) ?: return null to false
+            val mtlText = if (mtlHash.isNotBlank()) assetCache.fetchTextByHash(mtlHash).orEmpty() else ""
+            val texMap = dto.textures.orEmpty().distinct().take(6).mapNotNull { hash ->
+                assetCache.fetchFileByHash(hash)?.absolutePath?.let { path -> hash to path }
+            }.toMap()
+            return com.example.data.model.LoadedAsset3DMesh(
+                assetId = assetId,
+                objContent = objText,
+                mtlContent = mtlText,
+                textureFiles = texMap,
+            ) to false
+        } catch (_: Exception) {
+            return null to false
+        }
+    }
+
+    private suspend fun fetchAssetDeliveryBytes(assetId: Long, cookieHeader: String?): ByteArray? {
+        return try {
+            val resp = api.getAssetDeliveryV2(assetId, cookieHeader)
+            if (!resp.isSuccessful) return null
+            val locationUrl = resp.body()?.locations?.firstOrNull()?.location ?: return null
+            assetCache.fetchRawBytesByUrl(locationUrl)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun fetchAccessoryXmlSpec(
+        assetId: Long,
+        cookieHeader: String?,
+    ): com.example.data.model.ParsedAccessorySpec? {
+        val bytes = fetchAssetDeliveryBytes(assetId, cookieHeader) ?: return null
+        if (!com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) return null
+        val xml = String(bytes, Charsets.UTF_8)
+        return com.example.avatar3d.RobloxAssetXmlParser.parseAccessorySpec(assetId, xml)
+    }
+
+    private suspend fun resolveClothingOrDecalPng(
+        assetId: Long,
+        cookieHeader: String?,
+    ): String? {
+        val bytes = fetchAssetDeliveryBytes(assetId, cookieHeader) ?: return null
+        if (com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) {
+            val xml = String(bytes, Charsets.UTF_8)
+            val underlyingImageId = com.example.avatar3d.RobloxAssetXmlParser.extractClothingOrFaceImageId(xml)
+                ?: return null
+            val imgResp = runCatching { api.getAssetDeliveryV2(underlyingImageId, cookieHeader) }.getOrNull()
+            val imgLocation = if (imgResp != null && imgResp.isSuccessful) {
+                imgResp.body()?.locations?.firstOrNull()?.location
+            } else null
+            return imgLocation?.let { assetCache.fetchFileByUrl(it)?.absolutePath }
+        }
+        // Check if payload itself is a PNG image (magic 89 50 4E 47)
+        if (bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()) {
+            val deliveryResp = runCatching { api.getAssetDeliveryV2(assetId, cookieHeader) }.getOrNull()
+            val url = deliveryResp?.body()?.locations?.firstOrNull()?.location
+            return url?.let { assetCache.fetchFileByUrl(it)?.absolutePath }
+        }
+        return null
+    }
+
+    suspend fun fetchPublicServers(placeId: Long): RepoResult<List<com.example.data.model.PublicGameServer>> =
+        withContext(Dispatchers.IO) {
+            if (placeId <= 0L) return@withContext RepoResult.Error("placeId inválido.")
+            try {
+                val resp = api.getPublicGameServers(placeId = placeId, limit = 10)
+                if (!resp.isSuccessful) {
+                    return@withContext RepoResult.Error("Falha ao listar servidores (HTTP ${resp.code()}).")
+                }
+                val list = resp.body()?.data.orEmpty().mapNotNull { s ->
+                    val id = s.id?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    com.example.data.model.PublicGameServer(
+                        jobId = id,
+                        playing = s.playing ?: 0,
+                        maxPlayers = s.maxPlayers ?: 0,
+                        fps = s.fps,
+                        pingMs = s.ping,
+                        name = s.name,
+                    )
+                }
+                RepoResult.Success(list)
+            } catch (_: IOException) {
+                RepoResult.Error("Sem conexão para listar servidores públicos.")
+            } catch (_: Exception) {
+                RepoResult.Error("Erro ao interpretar servidores públicos.")
+            }
+        }
+
+    /**
+     * Real game-join negotiation against `gamejoin.roblox.com` (`/v1/join-game` or
+     * `/v1/join-game-instance`), followed by a real RakNet UDP socket probe against the
+     * returned server (`MachineAddress:ServerPort` or `UdmuxEndpoints`).
+     * NEVER logs cookies, CSRF tokens, or returned authentication tickets.
+     */
+    suspend fun probeGameJoin(
+        placeId: Long,
+        cookie: String?,
+        targetJobId: String? = null,
+    ): com.example.data.model.GameJoinProbeResult = withContext(Dispatchers.IO) {
+        if (placeId <= 0L) {
+            return@withContext com.example.data.model.GameJoinProbeResult.Rejected(
+                httpStatus = 0,
+                internalStatus = null,
+                reason = "placeId inválido ($placeId).",
+            )
+        }
+        if (cookie.isNullOrBlank()) {
+            return@withContext com.example.data.model.GameJoinProbeResult.AuthRequired(
+                "Sessão Roblox ausente. O endpoint gamejoin.roblox.com exige autenticação."
+            )
+        }
+        try {
+            val attemptId = java.util.UUID.randomUUID().toString()
+            val referer = "https://www.roblox.com/games/$placeId/"
+            val cookieHeader = ".ROBLOSECURITY=$cookie"
+            val resp = if (!targetJobId.isNullOrBlank()) {
+                api.requestGameJoinInstance(
+                    cookieHeader = cookieHeader,
+                    referer = referer,
+                    body = com.example.data.model.GameJoinInstanceRequestBody(
+                        placeId = placeId,
+                        gameId = targetJobId,
+                        gameJoinAttemptId = attemptId,
+                    ),
+                )
+            } else {
+                api.requestGameJoin(
+                    cookieHeader = cookieHeader,
+                    referer = referer,
+                    body = com.example.data.model.GameJoinRequestBody(
+                        placeId = placeId,
+                        gameJoinAttemptId = attemptId,
+                    ),
+                )
+            }
+            if (resp.code() == 401) {
+                return@withContext com.example.data.model.GameJoinProbeResult.AuthRequired(
+                    "Sessão expirada ou inválida (HTTP 401)."
+                )
+            }
+            if (!resp.isSuccessful) {
+                val reason = when (resp.code()) {
+                    403 -> "Roblox bloqueou a solicitação (HTTP 403 — CSRF, desafio ou restrição de cliente externo)."
+                    429 -> "Muitas tentativas rápidas de entrada (HTTP 429)."
+                    else -> "Endpoint gamejoin retornou HTTP ${resp.code()}."
+                }
+                return@withContext com.example.data.model.GameJoinProbeResult.Rejected(
+                    httpStatus = resp.code(),
+                    internalStatus = null,
+                    reason = reason,
+                )
+            }
+            val body = resp.body()
+            val internalStatus = body?.status ?: -1
+            if (internalStatus == 0 || internalStatus == 2) {
+                val js = body?.joinScript
+                val udmux = js?.UdmuxEndpoints?.firstOrNull { !it.Address.isNullOrBlank() && (it.Port ?: 0) in 1..65535 }
+                val target = when {
+                    udmux != null -> com.example.data.model.ServerEndpointTarget(
+                        address = udmux.Address!!,
+                        port = udmux.Port!!,
+                        isUdmuxProxy = true,
+                        dataCenterId = js?.DataCenterId,
+                    )
+                    !js?.MachineAddress.isNullOrBlank() && (js?.ServerPort ?: 0) in 1..65535 -> {
+                        com.example.data.model.ServerEndpointTarget(
+                            address = js!!.MachineAddress!!,
+                            port = js.ServerPort!!,
+                            isUdmuxProxy = false,
+                            dataCenterId = js.DataCenterId,
+                        )
+                    }
+                    else -> null
+                }
+                val udpProbe = target?.let { RobloxServerConnector.probeServerUdp(it) }
+
+                com.example.data.model.GameJoinProbeResult.TicketIssued(
+                    httpStatus = resp.code(),
+                    internalStatus = internalStatus,
+                    hasJobId = !body?.jobId.isNullOrBlank() || !js?.JobId.isNullOrBlank(),
+                    hasJoinScriptUrl = !body?.joinScriptUrl.isNullOrBlank(),
+                    hasAuthenticationTicket = !body?.authenticationTicket.isNullOrBlank(),
+                    queuePosition = body?.queuePosition ?: 0,
+                    message = body?.message,
+                    serverTarget = target,
+                    udpProbe = udpProbe,
+                )
+            } else {
+                com.example.data.model.GameJoinProbeResult.Rejected(
+                    httpStatus = resp.code(),
+                    internalStatus = internalStatus,
+                    reason = body?.message?.takeIf { it.isNotBlank() }
+                        ?: "Roblox recusou a entrada (status interno $internalStatus).",
+                )
+            }
+        } catch (_: IOException) {
+            com.example.data.model.GameJoinProbeResult.NetworkError("Sem conexão com gamejoin.roblox.com.")
+        } catch (_: Exception) {
+            com.example.data.model.GameJoinProbeResult.NetworkError("Erro ao interpretar resposta de gamejoin.roblox.com.")
+        }
+    }
+
     suspend fun searchCatalogItems(
         keyword: String?,
         category: AvatarEditorCategory? = null,

@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +48,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.avatar3d.AnimationState
 import com.example.avatar3d.Avatar3DViewport
 import com.example.avatar3d.RobloxRigBuilder
 import com.example.data.model.AvatarAssetItem
@@ -87,6 +91,7 @@ fun AvatarEditorScreen(
     state: AvatarEditorState,
     onSetViewMode: (AvatarViewMode) -> Unit,
     onSetSubMode: (AvatarEditorSubMode) -> Unit,
+    onSetAnimation: (AnimationState, Boolean) -> Unit,
     onRefresh3D: () -> Unit,
     onSelectCategory: (AvatarEditorCategory) -> Unit,
     onSetAvatarType: (AvatarType) -> Unit,
@@ -112,6 +117,7 @@ fun AvatarEditorScreen(
         state.draftBodyColors,
         state.draftScales,
         draftWearingAssets,
+        state.visualAssets,
         state.originalConfig.defaultShirtApplied,
         state.originalConfig.defaultPantsApplied,
     ) {
@@ -123,7 +129,7 @@ fun AvatarEditorScreen(
             defaultShirtApplied = state.originalConfig.defaultShirtApplied,
             defaultPantsApplied = state.originalConfig.defaultPantsApplied,
         )
-        RobloxRigBuilder.buildLookModel(draftConfig.toAvatarLook())
+        RobloxRigBuilder.buildLookModel(draftConfig.toAvatarLook(), state.visualAssets)
     }
 
     val modelToRender = if (state.viewMode == AvatarViewMode.REAL_OBJ_3D && state.real3DModel != null) {
@@ -158,6 +164,8 @@ fun AvatarEditorScreen(
                     Avatar3DViewport(
                         model = modelToRender,
                         stageBackground = MaterialTheme.colorScheme.surfaceContainerLow,
+                        animationState = state.animationState,
+                        isAnimationPlaying = state.isAnimationPlaying,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -232,18 +240,68 @@ fun AvatarEditorScreen(
                     }
                 }
 
-                // Subtle notice inside stage bottom-left if OBJ is auth-restricted
-                if (!state.avatar3DNotice.isNullOrBlank() && state.real3DModel == null && state.viewMode != AvatarViewMode.RENDER_2D) {
-                    Text(
-                        text = state.avatar3DNotice,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                // Compact bottom animation bar (Idle / Andar / Correr / Pular / Queda + Play/Pause)
+                if (state.viewMode != AvatarViewMode.RENDER_2D) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                    ) {
+                        if (!state.avatar3DNotice.isNullOrBlank() && state.real3DModel == null) {
+                            val realCount = state.visualAssets.asset3DMeshes.size
+                            val suffix = if (realCount > 0) " • $realCount item(ns) 3D real" else ""
+                            Text(
+                                text = state.avatar3DNotice + suffix,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                            )
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            item {
+                                IconButton(
+                                    onClick = { onSetAnimation(state.animationState, !state.isAnimationPlaying) },
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                                        .testTag("avatar_anim_toggle_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.isAnimationPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                        contentDescription = if (state.isAnimationPlaying) "Pausar animação" else "Reproduzir animação",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            items(AnimationState.entries) { anim ->
+                                val selected = state.animationState == anim && state.isAnimationPlaying
+                                Surface(
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onSetAnimation(anim, true) }
+                                        .testTag("avatar_anim_${anim.name}"),
+                                ) {
+                                    Text(
+                                        text = anim.displayName,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -597,7 +655,9 @@ private fun BodyColorsAndScalesPanel(
                     Surface(
                         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         shape = RoundedCornerShape(50),
-                        modifier = Modifier.clickable { selectedPart = key },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { selectedPart = key },
                     ) {
                         Text(
                             text = label,
@@ -717,6 +777,7 @@ private fun StageMiniChip(label: String, selected: Boolean, onClick: () -> Unit)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(50))
             .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
             .clickable(onClick = onClick)

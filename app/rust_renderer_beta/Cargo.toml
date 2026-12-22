@@ -1,0 +1,15 @@
+[package]
+name = "rublox_renderer"
+version = "0.0.2-beta"
+edition = "2021"
+license = "MIT"
+description = "Honest beta scaffold for a future native Rust game-entry renderer for RuBlox."
+
+[lib]
+name = "rublox_renderer"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Intentionally zero external dependencies so the crate remains inspectable
+# without crates.io access. Future native Android builds will add wgpu/jni/raknet-compatible layers
+# once compiled with rustc + cargo-ndk + Android NDK.

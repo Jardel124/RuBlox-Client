@@ -251,6 +251,7 @@ fun MainShellScreen(
                                 onClearHistory = vm::clearSearchHistory,
                                 onGameClick = vm::openGameDetails,
                                 onPlayerClick = vm::openPlayerProfile,
+                                onCatalogItemClick = vm::selectDiscoverCatalogItem,
                             )
 
                             MainTab.AVATAR -> AvatarEditorScreen(
@@ -258,6 +259,7 @@ fun MainShellScreen(
                                 state = uiState.avatarEditor,
                                 onSetViewMode = vm::setAvatarViewMode,
                                 onSetSubMode = vm::setAvatarSubMode,
+                                onSetAnimation = vm::setAvatarAnimation,
                                 onRefresh3D = { vm.fetchRealSelf3DModel() },
                                 onSelectCategory = vm::selectAvatarCategory,
                                 onSetAvatarType = vm::setDraftAvatarType,
@@ -292,6 +294,7 @@ fun MainShellScreen(
                             MainTab.PROFILE -> ProfileScreen(
                                 userProfile = uiState.userProfile,
                                 avatarConfig = uiState.avatarEditor.originalConfig,
+                                visualAssets = uiState.avatarEditor.visualAssets,
                                 self3DModel = uiState.selfAvatar3DModel,
                                 self3DNotice = uiState.selfAvatar3DNotice,
                                 isRefreshing = uiState.isRefreshingProfile,
@@ -335,7 +338,16 @@ fun MainShellScreen(
                 isLoadingRecommendations = uiState.isLoadingRelated,
                 onSelectRecommendation = vm::openGameDetails,
                 onCreatorClick = vm::openPlayerProfile,
+                onStartBetaTest = vm::startBetaGameEntryTest,
                 onDismiss = vm::closeGameDetails,
+            )
+        }
+
+        uiState.betaGameEntry?.let { entryState ->
+            BetaGameEntrySheet(
+                state = entryState,
+                onSelectServer = vm::connectToPublicServer,
+                onDismiss = vm::closeBetaGameEntryTest,
             )
         }
 

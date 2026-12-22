@@ -80,6 +80,7 @@ import com.example.avatar3d.ParsedAvatarModel
 import com.example.avatar3d.RobloxRigBuilder
 import com.example.data.model.AuthMethod
 import com.example.data.model.AvatarConfig
+import com.example.data.model.AvatarVisualAssets
 import com.example.data.model.FriendshipStatus
 import com.example.data.model.RobloxGame
 import com.example.data.model.RobloxUserProfile
@@ -93,6 +94,7 @@ import com.example.ui.viewmodel.ViewedPlayerState
 fun ProfileScreen(
     userProfile: RobloxUserProfile?,
     avatarConfig: AvatarConfig,
+    visualAssets: AvatarVisualAssets = AvatarVisualAssets(),
     self3DModel: ParsedAvatarModel?,
     self3DNotice: String?,
     isRefreshing: Boolean,
@@ -171,6 +173,7 @@ fun ProfileScreen(
     RobloxProfileContent(
         profile = userProfile,
         avatarConfig = avatarConfig,
+        visualAssets = visualAssets,
         real3DModel = self3DModel,
         avatar3DNotice = self3DNotice,
         isSelf = true,
@@ -379,6 +382,7 @@ fun ViewedPlayerProfileScreen(
             RobloxProfileContent(
                 profile = profile,
                 avatarConfig = state.avatarConfig ?: AvatarConfig(),
+                visualAssets = state.visualAssets,
                 real3DModel = state.real3DModel,
                 avatar3DNotice = state.avatar3DNotice,
                 isSelf = false,
@@ -430,6 +434,7 @@ fun ViewedPlayerProfileScreen(
 private fun RobloxProfileContent(
     profile: RobloxUserProfile,
     avatarConfig: AvatarConfig,
+    visualAssets: AvatarVisualAssets = AvatarVisualAssets(),
     real3DModel: ParsedAvatarModel?,
     avatar3DNotice: String?,
     isSelf: Boolean,
@@ -451,8 +456,8 @@ private fun RobloxProfileContent(
     var show2D by remember(profile.userId) { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val lookModel = remember(avatarConfig) {
-        RobloxRigBuilder.buildLookModel(avatarConfig.toAvatarLook())
+    val lookModel = remember(avatarConfig, visualAssets) {
+        RobloxRigBuilder.buildLookModel(avatarConfig.toAvatarLook(), visualAssets)
     }
     val modelToDisplay = real3DModel ?: lookModel
 

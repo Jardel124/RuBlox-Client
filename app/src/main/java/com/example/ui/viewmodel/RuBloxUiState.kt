@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import com.example.avatar3d.AnimationState
 import com.example.avatar3d.ParsedAvatarModel
 import com.example.data.model.AvatarAssetItem
 import com.example.data.model.AvatarBodyColors
@@ -7,15 +8,17 @@ import com.example.data.model.AvatarConfig
 import com.example.data.model.AvatarEditorCategory
 import com.example.data.model.AvatarScales
 import com.example.data.model.AvatarType
-import com.example.data.updater.AvailableUpdate
-import com.example.data.updater.UpdateConfig
-import com.example.data.updater.UpdateDownloadProgress
+import com.example.data.model.AvatarVisualAssets
 import com.example.data.model.CatalogItem
 import com.example.data.model.FriendRequestItem
+import com.example.data.model.GameJoinProbeResult
 import com.example.data.model.HomeCatalog
 import com.example.data.model.RobloxGame
 import com.example.data.model.RobloxPlayerSummary
 import com.example.data.model.RobloxUserProfile
+import com.example.data.updater.AvailableUpdate
+import com.example.data.updater.UpdateConfig
+import com.example.data.updater.UpdateDownloadProgress
 
 enum class AppRoute {
     SPLASH,
@@ -99,6 +102,7 @@ data class DiscoverState(
     val avatarItems: List<CatalogItem> = emptyList(),
     val avatarItemsNextCursor: String? = null,
     val selectedAvatarCategory: AvatarEditorCategory? = null,
+    val selectedCatalogItem: CatalogItem? = null,
 )
 
 data class FriendsState(
@@ -121,6 +125,9 @@ data class AvatarEditorState(
     val isLoading3D: Boolean = false,
     val viewMode: AvatarViewMode = AvatarViewMode.RIG_3D,
     val real3DModel: ParsedAvatarModel? = null,
+    val visualAssets: AvatarVisualAssets = AvatarVisualAssets(),
+    val animationState: AnimationState = AnimationState.IDLE,
+    val isAnimationPlaying: Boolean = true,
     val avatar3DNotice: String? = null,
     val originalConfig: AvatarConfig = AvatarConfig(),
     val draftType: AvatarType = AvatarType.R15,
@@ -153,11 +160,36 @@ data class ViewedPlayerState(
     val error: String? = null,
     val profile: RobloxUserProfile? = null,
     val avatarConfig: AvatarConfig? = null,
+    val visualAssets: AvatarVisualAssets = AvatarVisualAssets(),
     val real3DModel: ParsedAvatarModel? = null,
     val avatar3DNotice: String? = null,
     val isLoading3D: Boolean = false,
     val isPerformingAction: Boolean = false,
     val actionFeedback: String? = null,
+)
+
+enum class BetaEntryStep {
+    REQUESTING_METADATA,
+    CHECKING_JOIN_TICKET,
+    CHECKING_NATIVE_RUNTIME,
+    COMPLETED_WITH_LIMITATION,
+}
+
+data class BetaGameEntryState(
+    val game: RobloxGame,
+    val currentStep: BetaEntryStep = BetaEntryStep.REQUESTING_METADATA,
+    val isRunning: Boolean = true,
+    val placeIdValid: Boolean = false,
+    val placeDetailsFetched: Boolean = false,
+    val loadedAssetCount: Int = 0,
+    val isLoadingServers: Boolean = true,
+    val publicServers: List<com.example.data.model.PublicGameServer> = emptyList(),
+    val serversError: String? = null,
+    val selectedJobId: String? = null,
+    val joinProbeResult: GameJoinProbeResult? = null,
+    val rustNativeLibraryAvailable: Boolean = false,
+    val limitationReason: String = "",
+    val diagnosticLog: List<String> = emptyList(),
 )
 
 data class RuBloxUiState(
@@ -176,6 +208,7 @@ data class RuBloxUiState(
     val cookieAuthFeedback: AuthFeedbackState = AuthFeedbackState.Idle,
     val webAuthFeedback: AuthFeedbackState = AuthFeedbackState.Idle,
     val selectedGame: RobloxGame? = null,
+    val betaGameEntry: BetaGameEntryState? = null,
     val relatedRecommendations: List<RobloxGame> = emptyList(),
     val isLoadingRelated: Boolean = false,
     val isRefreshingProfile: Boolean = false,

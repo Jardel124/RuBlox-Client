@@ -34,13 +34,20 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -69,6 +76,7 @@ import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.DiscoverCategory
 import com.example.ui.viewmodel.DiscoverState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiscoverScreen(
     state: DiscoverState,
@@ -81,8 +89,10 @@ fun DiscoverScreen(
     onClearHistory: () -> Unit,
     onGameClick: (RobloxGame) -> Unit,
     onPlayerClick: (Long) -> Unit,
+    onCatalogItemClick: (CatalogItem?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val ext = LocalRuBloxColors.current
 
     Column(
@@ -408,7 +418,10 @@ fun DiscoverScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.avatarItems, key = { it.id }) { item ->
-                                DiscoverCatalogItemTile(item = item)
+                                DiscoverCatalogItemTile(
+                                    item = item,
+                                    onClick = { onCatalogItemClick(item) },
+                                )
                             }
                             if (state.avatarItemsNextCursor != null) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -417,6 +430,95 @@ fun DiscoverScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    state.selectedCatalogItem?.let { item ->
+        ModalBottomSheet(
+            onDismissRequest = { onCatalogItemClick(null) },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    ) {
+                        if (!item.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = item.thumbnailUrl,
+                                contentDescription = item.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp),
+                            )
+                        } else {
+                            Icon(Icons.Outlined.Checkroom, contentDescription = null)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "${stringResource(R.string.avatar_item_creator)}: ${item.creatorName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.textMuted,
+                        )
+                        Text(
+                            text = when (val p = item.price) {
+                                null -> "${stringResource(R.string.avatar_item_id)}: ${item.id}"
+                                0 -> stringResource(R.string.avatar_item_free)
+                                else -> "R$ $p"
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (item.price == 0) ext.success else MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (item.description.isNotBlank()) {
+                    Text(
+                        text = item.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.roblox.com/catalog/${item.id}"))
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("discover_open_item_roblox"),
+                ) {
+                    Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.avatar_item_open_roblox))
                 }
             }
         }
@@ -481,9 +583,18 @@ private fun DiscoverPlayerRow(
 }
 
 @Composable
-private fun DiscoverCatalogItemTile(item: CatalogItem) {
+private fun DiscoverCatalogItemTile(
+    item: CatalogItem,
+    onClick: () -> Unit,
+) {
     val ext = LocalRuBloxColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("discover_catalog_item_${item.id}"),
+    ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier

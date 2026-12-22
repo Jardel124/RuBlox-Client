@@ -201,6 +201,8 @@
     <string name="update_checking">Verificando releases…</string>
     <string name="update_up_to_date">Você já está na versão mais recente.</string>
     <string name="update_keep_current_note">Sua sessão, cache e configurações serão preservados.</string>
+    <string name="btn_beta_rust_test">Testar entrada (Beta Rust)</string>
+    <string name="beta_entry_title">Teste Beta — Renderizador Rust</string>
     <string name="btn_close">Fechar</string>
     <string name="btn_send_feedback">Enviar</string>
 </resources>

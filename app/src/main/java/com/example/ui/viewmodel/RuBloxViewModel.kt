@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
+import com.example.avatar3d.AnimationState
 import com.example.avatar3d.ObjMeshParser
 import com.example.data.assets.AssetCacheManager
 import com.example.data.assets.SearchHistoryStore
@@ -16,6 +17,7 @@ import com.example.data.model.AvatarScales
 import com.example.data.model.AvatarType
 import com.example.data.model.CatalogItem
 import com.example.data.model.FriendshipStatus
+import com.example.data.model.GameJoinProbeResult
 import com.example.data.model.RobloxGame
 import com.example.data.model.StoredSession
 import com.example.data.network.RepoResult
@@ -68,7 +70,9 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
     private var friendsSearchJob: Job? = null
     private var relatedJob: Job? = null
     private var avatarCategoryJob: Job? = null
+    private var draftVisualsJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var betaEntryJob: Job? = null
 
     init {
         RobloxNetworkModule.setCookieRotationListener { rotatedCookie ->
@@ -324,6 +328,10 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
     fun clearSearchHistory() {
         searchHistoryStore.clearHistory()
         _uiState.update { it.copy(discover = it.discover.copy(history = emptyList())) }
+    }
+
+    fun selectDiscoverCatalogItem(item: CatalogItem?) {
+        _uiState.update { it.copy(discover = it.discover.copy(selectedCatalogItem = item)) }
     }
 
     private fun executeDiscoverSearch(query: String, append: Boolean) {
@@ -649,7 +657,12 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                     // Load avatar config (R6/R15 + BrickColors + scales) & attempt real OBJ 3D model
                     val cfgRes = avatarRepo.fetchAvatarConfig(userId, activeSession?.cookieValue, isSelf = false)
                     if (cfgRes is RepoResult.Success) {
-                        _uiState.update { it.copy(viewedPlayer = it.viewedPlayer?.copy(avatarConfig = cfgRes.data)) }
+                        val cfg = cfgRes.data
+                        _uiState.update { it.copy(viewedPlayer = it.viewedPlayer?.copy(avatarConfig = cfg)) }
+                        launch {
+                            val visuals = avatarRepo.fetchAvatarVisualAssets(cfg, activeSession?.cookieValue)
+                            _uiState.update { it.copy(viewedPlayer = it.viewedPlayer?.copy(visualAssets = visuals)) }
+                        }
                     }
                     val objRes = avatarRepo.fetchAvatar3DBundle(userId, activeSession?.cookieValue)
                     applyViewedPlayer3DResult(objRes)
@@ -754,6 +767,12 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                             )
                         )
                     }
+                    launch {
+                        val visuals = avatarRepo.fetchAvatarVisualAssets(cfg, activeSession?.cookieValue)
+                        _uiState.update {
+                            it.copy(avatarEditor = it.avatarEditor.copy(visualAssets = visuals))
+                        }
+                    }
                 }
                 is RepoResult.Error -> {
                     _uiState.update {
@@ -825,6 +844,18 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(avatarEditor = it.avatarEditor.copy(viewMode = mode)) }
     }
 
+    fun setAvatarAnimation(state: AnimationState, playing: Boolean) {
+        _uiState.update {
+            it.copy(
+                avatarEditor = it.avatarEditor.copy(
+                    animationState = state,
+                    isAnimationPlaying = playing,
+                    viewMode = if (it.avatarEditor.viewMode == AvatarViewMode.REAL_OBJ_3D) AvatarViewMode.RIG_3D else it.avatarEditor.viewMode,
+                )
+            )
+        }
+    }
+
     fun setDraftAvatarType(type: AvatarType) {
         _uiState.update {
             it.copy(
@@ -872,9 +903,31 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                 avatarEditor = state.avatarEditor.copy(
                     draftWearingIds = currentSet,
                     wearingAssetsMap = map,
+                    viewMode = AvatarViewMode.RIG_3D,
                     saveFeedback = null,
                 )
             )
+        }
+        refreshDraftVisualAssets()
+    }
+
+    private fun refreshDraftVisualAssets() {
+        val ed = _uiState.value.avatarEditor
+        val draftWearing = ed.draftWearingIds.mapNotNull { ed.wearingAssetsMap[it] }
+        val draftConfig = com.example.data.model.AvatarConfig(
+            avatarType = ed.draftType,
+            bodyColors = ed.draftBodyColors,
+            wearingAssets = draftWearing,
+            scales = ed.draftScales,
+            defaultShirtApplied = ed.originalConfig.defaultShirtApplied,
+            defaultPantsApplied = ed.originalConfig.defaultPantsApplied,
+        )
+        draftVisualsJob?.cancel()
+        draftVisualsJob = viewModelScope.launch {
+            val updatedVisuals = avatarRepo.fetchAvatarVisualAssets(draftConfig, activeSession?.cookieValue)
+            _uiState.update { st ->
+                st.copy(avatarEditor = st.avatarEditor.copy(visualAssets = updatedVisuals))
+            }
         }
     }
 
@@ -1226,5 +1279,181 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
     fun closeGameDetails() {
         relatedJob?.cancel()
         _uiState.update { it.copy(selectedGame = null, relatedRecommendations = emptyList(), isLoadingRelated = false) }
+    }
+
+    // --- Honest Server Entry Prototype (Public Servers + gamejoin + real UDP RakNet handshake + Rust check) ---
+
+    fun startBetaGameEntryTest(game: RobloxGame) {
+        betaEntryJob?.cancel()
+        val log = mutableListOf<String>()
+        log.add("Experiência selecionada: ${game.name} (placeId=${game.rootPlaceId}, universeId=${game.universeId})")
+        _uiState.update {
+            it.copy(
+                selectedGame = null,
+                betaGameEntry = BetaGameEntryState(
+                    game = game,
+                    currentStep = BetaEntryStep.REQUESTING_METADATA,
+                    isRunning = true,
+                    isLoadingServers = true,
+                    placeIdValid = game.rootPlaceId > 0L,
+                    diagnosticLog = log.toList(),
+                ),
+            )
+        }
+
+        betaEntryJob = viewModelScope.launch {
+            val serversDeferred = async { avatarRepo.fetchPublicServers(game.rootPlaceId) }
+
+            var detailsOk = false
+            var assetCount = 0
+            if (game.rootPlaceId <= 0L) {
+                log.add("ERRO: placeId inválido (${game.rootPlaceId}).")
+            } else {
+                log.add("Consultando metadados e servidores públicos em games.roblox.com…")
+                val metaResp = runCatching { apiService.getGamesDetails(game.universeId.toString()) }.getOrNull()
+                if (metaResp != null && metaResp.isSuccessful && !metaResp.body()?.data.isNullOrEmpty()) {
+                    val info = metaResp.body()!!.data!!.first()
+                    detailsOk = true
+                    assetCount++
+                    log.add("Metadados recebidos: ${info.name ?: game.name} • ${info.playing ?: 0} jogando.")
+                } else {
+                    log.add("Falha ao consultar metadados (HTTP ${metaResp?.code() ?: "rede"}).")
+                }
+                if (!game.thumbnailUrl.isNullOrBlank()) assetCount++
+                if (!game.iconUrl.isNullOrBlank()) assetCount++
+            }
+
+            val serversRes = serversDeferred.await()
+            val publicServers = (serversRes as? RepoResult.Success)?.data.orEmpty()
+            val serversError = (serversRes as? RepoResult.Error)?.message
+            if (publicServers.isNotEmpty()) {
+                log.add("${publicServers.size} servidores públicos ativos listados via /servers/Public.")
+            } else if (serversError != null) {
+                log.add("Servidores públicos: $serversError")
+            } else {
+                log.add("Nenhum servidor público ativo listado no momento.")
+            }
+
+            _uiState.update { st ->
+                st.copy(
+                    betaGameEntry = st.betaGameEntry?.copy(
+                        currentStep = BetaEntryStep.CHECKING_JOIN_TICKET,
+                        placeDetailsFetched = detailsOk,
+                        loadedAssetCount = assetCount,
+                        isLoadingServers = false,
+                        publicServers = publicServers,
+                        serversError = serversError,
+                        diagnosticLog = log.toList(),
+                    )
+                )
+            }
+
+            executeJoinAndUdpProbe(targetJobId = null, existingLog = log)
+        }
+    }
+
+    fun connectToPublicServer(jobId: String?) {
+        val current = _uiState.value.betaGameEntry ?: return
+        betaEntryJob?.cancel()
+        val log = current.diagnosticLog.toMutableList()
+        val label = if (jobId.isNullOrBlank()) "Matchmaking automático" else "Instância ${jobId.take(8)}…"
+        log.add("Solicitando entrada real em $label…")
+
+        _uiState.update { st ->
+            st.copy(
+                betaGameEntry = st.betaGameEntry?.copy(
+                    currentStep = BetaEntryStep.CHECKING_JOIN_TICKET,
+                    isRunning = true,
+                    selectedJobId = jobId,
+                    joinProbeResult = null,
+                    diagnosticLog = log.toList(),
+                )
+            )
+        }
+
+        betaEntryJob = viewModelScope.launch {
+            executeJoinAndUdpProbe(targetJobId = jobId, existingLog = log)
+        }
+    }
+
+    private suspend fun executeJoinAndUdpProbe(
+        targetJobId: String?,
+        existingLog: MutableList<String>,
+    ) {
+        val entry = _uiState.value.betaGameEntry ?: return
+        val endpointName = if (targetJobId.isNullOrBlank()) "/v1/join-game" else "/v1/join-game-instance"
+        existingLog.add("Consultando gamejoin.roblox.com$endpointName (tokens nunca são gravados em log)…")
+
+        val probe = avatarRepo.probeGameJoin(entry.game.rootPlaceId, activeSession?.cookieValue, targetJobId)
+        when (probe) {
+            is GameJoinProbeResult.TicketIssued -> {
+                existingLog.add("gamejoin respondeu HTTP ${probe.httpStatus} (status=${probe.internalStatus}, jobId=${probe.hasJobId}, ticket=${probe.hasAuthenticationTicket}).")
+                val target = probe.serverTarget
+                val udp = probe.udpProbe
+                if (target != null) {
+                    val kind = if (target.isUdmuxProxy) "UDMUX" else "Direto"
+                    existingLog.add("Endpoint de servidor ($kind): ${target.address}:${target.port}")
+                }
+                if (udp != null) {
+                    existingLog.add(udp.summary)
+                }
+            }
+            is GameJoinProbeResult.AuthRequired ->
+                existingLog.add("Autenticação necessária: ${probe.reason}")
+            is GameJoinProbeResult.Rejected ->
+                existingLog.add("Entrada recusada (HTTP ${probe.httpStatus}): ${probe.reason}")
+            is GameJoinProbeResult.NetworkError ->
+                existingLog.add("Erro de rede: ${probe.reason}")
+        }
+
+        _uiState.update { st ->
+            st.copy(
+                betaGameEntry = st.betaGameEntry?.copy(
+                    currentStep = BetaEntryStep.CHECKING_NATIVE_RUNTIME,
+                    joinProbeResult = probe,
+                    diagnosticLog = existingLog.toList(),
+                )
+            )
+        }
+
+        val rustLoaded = try {
+            System.loadLibrary("rublox_renderer")
+            true
+        } catch (_: UnsatisfiedLinkError) {
+            false
+        }
+        if (rustLoaded) {
+            existingLog.add("Biblioteca nativa librublox_renderer.so carregada.")
+        } else {
+            existingLog.add("Biblioteca nativa librublox_renderer.so ausente neste APK (toolchain Rust/NDK indisponível no build).")
+        }
+
+        val limitation = buildString {
+            when (val udp = (probe as? GameJoinProbeResult.TicketIssued)?.udpProbe) {
+                null -> append("A conexão de socket UDP ao vivo depende de um endereço/porta válido liberado por gamejoin.roblox.com com sessão autorizada. ")
+                else -> append("${udp.summary} ")
+            }
+            if (!rustLoaded) {
+                append("Além disso, o motor nativo Rust/RakNet (librublox_renderer.so) não está compilado neste APK, e a replicação de mundo 3D/Luau ao vivo dos servidores Roblox é proprietária. ")
+            }
+            append("Use \"Abrir no Roblox\" para jogar a experiência completa no cliente oficial.")
+        }
+
+        _uiState.update { st ->
+            st.copy(
+                betaGameEntry = st.betaGameEntry?.copy(
+                    currentStep = BetaEntryStep.COMPLETED_WITH_LIMITATION,
+                    isRunning = false,
+                    rustNativeLibraryAvailable = rustLoaded,
+                    limitationReason = limitation,
+                    diagnosticLog = existingLog.toList(),
+                )
+            )
+        }
+    }
+
+    fun closeBetaGameEntryTest() {
+        betaEntryJob?.cancel()
+        _uiState.update { it.copy(betaGameEntry = null) }
     }
 }

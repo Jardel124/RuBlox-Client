@@ -30,6 +30,7 @@ data class ParsedAvatarModel(
     val initialYawDegrees: Float = 18f,
     val floorY: Float = -2.35f,
     val isRealObjMesh: Boolean = true,
+    val articulatedRig: ArticulatedAvatarRig? = null,
 )
 
 /**
@@ -316,6 +317,72 @@ object ObjMeshParser {
             floorY = floorY,
             isRealObjMesh = true,
         )
+    }
+
+    /**
+     * Parses a single real Roblox accessory/hair/hat/head OBJ fetched from `assets-thumbnail-3d`
+     * normalized relative to its target max dimension so it anchors accurately to a `RigAttachment`.
+     */
+    fun parseAccessoryObj(
+        objContent: String,
+        mtlContent: String,
+        textureFiles: Map<String, String>,
+        targetMaxDim: Float,
+        alignBottomY: Boolean = false,
+    ): List<MeshGroup> {
+        val parsed = parseObj(
+            objContent = objContent,
+            mtlContent = mtlContent,
+            textureFiles = textureFiles,
+        ) ?: return emptyList()
+
+        // Measure current normalized bounds
+        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+        for (g in parsed.groups) {
+            var i = 0
+            while (i < g.vertices.size) {
+                val x = g.vertices[i]
+                val y = g.vertices[i + 1]
+                val z = g.vertices[i + 2]
+                if (x < minX) minX = x; if (x > maxX) maxX = x
+                if (y < minY) minY = y; if (y > maxY) maxY = y
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+                i += 8
+            }
+        }
+        if (!minX.isFinite()) return emptyList()
+        val maxSpan = max(max(maxX - minX, maxY - minY), maxZ - minZ).coerceAtLeast(0.001f)
+        val scale = targetMaxDim / maxSpan
+        val cx = (minX + maxX) * 0.5f
+        val cy = if (alignBottomY) minY else (minY + maxY) * 0.5f
+        val cz = (minZ + maxZ) * 0.5f
+
+        return parsed.groups.map { g ->
+            val verts = FloatArray(g.vertices.size)
+            var i = 0
+            while (i < g.vertices.size) {
+                verts[i] = (g.vertices[i] - cx) * scale
+                verts[i + 1] = (g.vertices[i + 1] - cy) * scale
+                verts[i + 2] = (g.vertices[i + 2] - cz) * scale
+                verts[i + 3] = g.vertices[i + 3]
+                verts[i + 4] = g.vertices[i + 4]
+                verts[i + 5] = g.vertices[i + 5]
+                verts[i + 6] = g.vertices[i + 6]
+                verts[i + 7] = g.vertices[i + 7]
+                i += 8
+            }
+            // Roblox asset-3d OBJs default facing -Z; flip 180° around Y so they face +Z in our rig local space
+            var j = 0
+            while (j < verts.size) {
+                verts[j] = -verts[j]
+                verts[j + 2] = -verts[j + 2]
+                verts[j + 3] = -verts[j + 3]
+                verts[j + 5] = -verts[j + 5]
+                j += 8
+            }
+            g.copy(vertices = verts)
+        }
     }
 
     private fun computeNormal(a: FloatArray, b: FloatArray, c: FloatArray): FloatArray {
