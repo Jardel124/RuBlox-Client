@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -49,13 +48,13 @@ fun RuBloxLogo(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    RuBloxOrange.copy(alpha = 0.28f),
-                                    RuBloxOrange.copy(alpha = 0.08f),
+                                    RuBloxOrange.copy(alpha = 0.24f),
+                                    RuBloxOrange.copy(alpha = 0.06f),
                                     Color.Transparent,
                                 ),
-                                radius = this.size.maxDimension * 0.72f,
+                                radius = this.size.maxDimension * 0.7f,
                             ),
-                            radius = this.size.maxDimension * 0.72f,
+                            radius = this.size.maxDimension * 0.7f,
                         )
                     }
                 } else {
@@ -81,7 +80,7 @@ fun RuBloxWordmark(
     val secondWordColor = if (onDarkSurface) Color.White else MaterialTheme.colorScheme.onSurface
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier,
     ) {
         Text(
@@ -96,19 +95,11 @@ fun RuBloxWordmark(
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
         )
         if (showVersionPill) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .border(1.dp, RuBloxOrange.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.app_version_label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = RuBloxOrange,
-                )
-            }
+            Text(
+                text = stringResource(R.string.app_version_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = RuBloxOrange,
+            )
         }
     }
 }
@@ -119,18 +110,17 @@ fun RuBloxStatusPill(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    @Suppress("UNUSED_PARAMETER") borderColor: Color = Color.Transparent,
 ) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(containerColor)
-            .border(1.dp, borderColor, RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = contentColor,
         )
     }

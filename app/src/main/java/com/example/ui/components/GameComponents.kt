@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,12 +29,12 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -90,23 +89,14 @@ fun SectionHeader(
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .height(17.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         if (trailingText != null) {
             Text(
                 text = trailingText,
@@ -135,10 +125,13 @@ fun PresenceDot(
             .size(sizeDp.dp)
             .clip(CircleShape)
             .background(color)
-            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+            .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
     )
 }
 
+/**
+ * Clean wide 16:9 Roblox-style hero/continue tile with subtle gradient scrim.
+ */
 @Composable
 fun FeaturedGameCard(
     game: RobloxGame,
@@ -146,20 +139,18 @@ fun FeaturedGameCard(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ext = LocalRuBloxColors.current
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, ext.cardBorder),
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
-            .width(304.dp)
+            .width(268.dp)
             .clickable(onClick = onClick)
             .testTag("featured_game_card_${game.universeId}"),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f),
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp)),
         ) {
             GameThumbnailImage(
                 url = game.bestImageUrl,
@@ -171,87 +162,37 @@ fun FeaturedGameCard(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.22f),
-                                Color.Black.copy(alpha = 0.88f),
-                            ),
-                        ),
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))
+                        )
                     ),
             )
-            // Top badges: live player count + vote rating %
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp),
-            ) {
-                if (game.playing > 0L) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(ext.success),
-                        )
-                        Text(
-                            text = RuBloxFormatters.formatCompactCount(game.playing),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
-                    }
-                }
-                game.ratingPercent?.let { pct ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ThumbUp,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(11.dp),
-                        )
-                        Text(
-                            text = "$pct%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
-                    }
-                }
-            }
-            // Bottom title + play button
             Row(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .padding(10.dp),
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = game.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    CreatorRow(name = game.creatorName, verified = game.creatorVerified, textColor = Color.White.copy(alpha = 0.85f))
+                    val meta = buildString {
+                        game.ratingPercent?.let { append("$it% ") }
+                        if (game.playing > 0L) append("• ${RuBloxFormatters.formatCompactCount(game.playing)}")
+                    }.trim()
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.85f),
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
@@ -267,7 +208,7 @@ fun FeaturedGameCard(
                         imageVector = Icons.Outlined.PlayArrow,
                         contentDescription = stringResource(R.string.btn_open_experience),
                         tint = Color.White,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
@@ -275,6 +216,9 @@ fun FeaturedGameCard(
     }
 }
 
+/**
+ * Faithful Roblox square rounded experience tile — flat, borderless, clean metadata below.
+ */
 @Composable
 fun RobloxGameCard(
     game: RobloxGame,
@@ -283,20 +227,17 @@ fun RobloxGameCard(
 ) {
     val ext = LocalRuBloxColors.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
-            .width(156.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .width(126.dp)
             .clickable(onClick = onClick)
             .testTag("game_card_${game.universeId}"),
     ) {
-        // Authentic square-rounded Roblox experience tile
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(MaterialTheme.shapes.medium)
-                .border(0.8.dp, ext.cardBorder, MaterialTheme.shapes.medium),
+                .clip(RoundedCornerShape(10.dp)),
         ) {
             GameThumbnailImage(
                 url = game.iconUrl ?: game.thumbnailUrl,
@@ -306,14 +247,14 @@ fun RobloxGameCard(
             if (game.isSponsored) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
+                        .align(Alignment.BottomStart)
+                        .padding(5.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
                     Text(
-                        text = "Patrocinado",
+                        text = "Ad",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                     )
@@ -322,25 +263,25 @@ fun RobloxGameCard(
         }
         Text(
             text = game.name,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             game.ratingPercent?.let { pct ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.ThumbUp,
                         contentDescription = null,
                         tint = ext.textMuted,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(11.dp),
                     )
                     Text(
                         text = "$pct%",
@@ -352,13 +293,13 @@ fun RobloxGameCard(
             if (game.playing > 0L) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Group,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(12.dp),
+                        tint = ext.textMuted,
+                        modifier = Modifier.size(11.dp),
                     )
                     Text(
                         text = RuBloxFormatters.formatCompactCount(game.playing),
@@ -371,6 +312,9 @@ fun RobloxGameCard(
     }
 }
 
+/**
+ * Clean flat list row for ranked games (zero card box, subtle hairline divider).
+ */
 @Composable
 fun RankedGameRow(
     rank: Int,
@@ -380,38 +324,28 @@ fun RankedGameRow(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalRuBloxColors.current
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.8.dp, ext.cardBorder),
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("ranked_game_${game.universeId}"),
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-            modifier = Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .testTag("ranked_game_${game.universeId}"),
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh),
-            ) {
-                Text(
-                    text = "$rank",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (rank <= 3) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "$rank",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = if (rank <= 3) MaterialTheme.colorScheme.primary else ext.textMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(22.dp),
+            )
             GameThumbnailImage(
                 url = game.iconUrl ?: game.thumbnailUrl,
                 contentDescription = game.name,
                 modifier = Modifier
-                    .size(54.dp)
+                    .size(52.dp)
                     .clip(RoundedCornerShape(10.dp)),
             )
             Column(
@@ -420,38 +354,32 @@ fun RankedGameRow(
             ) {
                 Text(
                     text = game.name,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                CreatorRow(name = game.creatorName, verified = game.creatorVerified)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                val stats = buildString {
+                    if (game.ratingPercent != null) append("${game.ratingPercent}%")
                     if (game.playing > 0L) {
-                        Text(
-                            text = "${RuBloxFormatters.formatCompactCount(game.playing)} ativos",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        if (isNotEmpty()) append(" • ")
+                        append("${RuBloxFormatters.formatCompactCount(game.playing)} ativos")
                     }
-                    game.ratingPercent?.let { pct ->
-                        Text(
-                            text = "$pct% 👍",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted,
-                        )
-                    }
+                }
+                if (stats.isNotEmpty()) {
+                    Text(
+                        text = stats,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                    )
                 }
             }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clip(CircleShape)
                     .clickable(onClick = onOpen)
                     .testTag("ranked_open_${game.universeId}"),
             ) {
@@ -459,13 +387,21 @@ fun RankedGameRow(
                     imageVector = Icons.Outlined.PlayArrow,
                     contentDescription = stringResource(R.string.btn_open_experience),
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(26.dp),
                 )
             }
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 102.dp, end = 16.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
     }
 }
 
+/**
+ * Flat borderless grid card matching Roblox Discover / Search results.
+ */
 @Composable
 fun GameGridCard(
     game: RobloxGame,
@@ -473,80 +409,70 @@ fun GameGridCard(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalRuBloxColors.current
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.8.dp, ext.cardBorder),
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("grid_game_${game.universeId}"),
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 10f),
-            ) {
-                GameThumbnailImage(
-                    url = game.bestImageUrl,
-                    contentDescription = game.name,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (game.playing > 0L) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.78f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Group,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(11.dp),
-                        )
-                        Text(
-                            text = RuBloxFormatters.formatCompactCount(game.playing),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
-                    }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp)),
+        ) {
+            GameThumbnailImage(
+                url = game.iconUrl ?: game.bestImageUrl,
+                contentDescription = game.name,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text(
+            text = game.name,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            game.ratingPercent?.let { pct ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ThumbUp,
+                        contentDescription = null,
+                        tint = ext.textMuted,
+                        modifier = Modifier.size(11.dp),
+                    )
+                    Text(
+                        text = "$pct%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                    )
                 }
             }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(10.dp),
-            ) {
-                Text(
-                    text = game.name,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (game.playing > 0L) {
                 Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    CreatorRow(
-                        name = game.creatorName,
-                        verified = game.creatorVerified,
-                        modifier = Modifier.weight(1f),
+                    Icon(
+                        imageVector = Icons.Outlined.Group,
+                        contentDescription = null,
+                        tint = ext.textMuted,
+                        modifier = Modifier.size(11.dp),
                     )
-                    game.ratingPercent?.let { pct ->
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "$pct%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted,
-                        )
-                    }
+                    Text(
+                        text = RuBloxFormatters.formatCompactCount(game.playing),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                    )
                 }
             }
         }
@@ -576,7 +502,7 @@ fun CreatorRow(
         )
         if (verified) {
             Icon(
-                imageVector = Icons.Outlined.Verified,
+                imageVector = Icons.Rounded.Verified,
                 contentDescription = null,
                 tint = ext.verifiedBadge,
                 modifier = Modifier.size(13.dp),
@@ -594,7 +520,7 @@ fun GameThumbnailImage(
     val ext = LocalRuBloxColors.current
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         if (url.isNullOrBlank()) {
             Icon(
@@ -630,20 +556,20 @@ fun CatalogErrorView(
         Icon(
             imageVector = Icons.Outlined.CloudOff,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(48.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(44.dp),
         )
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = message,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
         Button(
             onClick = onRetry,
-            shape = MaterialTheme.shapes.medium,
+            shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = Color.White,

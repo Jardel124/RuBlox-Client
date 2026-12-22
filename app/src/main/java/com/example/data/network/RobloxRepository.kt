@@ -35,6 +35,10 @@ class RobloxRepository(
 
     suspend fun loadSavedSession(): StoredSession? = sessionStore.loadSession()
 
+    suspend fun persistSession(session: StoredSession) {
+        sessionStore.saveSession(session)
+    }
+
     suspend fun clearSavedSession() {
         sessionStore.clearSession()
         RobloxNetworkModule.clearCsrfToken()

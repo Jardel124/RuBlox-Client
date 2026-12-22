@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">RuBlox</string>
-    <string name="app_version_label">v0.0.1.2</string>
+    <string name="app_version_label">v0.0.2.1</string>
     <string name="app_subtitle">Cliente independente do Roblox</string>
 
     <!-- Auth Welcome -->
@@ -129,7 +129,7 @@
     <string name="profile_guest_title">Você não está autenticado</string>
     <string name="profile_guest_body">Entre com sua conta Roblox ou use o menu de cookies para carregar seu avatar 3D, lista de amigos e editar seu avatar.</string>
     <string name="profile_about_title">Sobre o RuBlox</string>
-    <string name="profile_about_body">Cliente independente v0.0.1.2. Não é um aplicativo oficial do Roblox. Sem servidor próprio e sem coleta de credenciais.</string>
+    <string name="profile_about_body">Cliente independente v0.0.2.1. Não é um aplicativo oficial do Roblox. Sem servidor próprio e sem coleta de credenciais.</string>
 
     <!-- Avatar 3D & Editor -->
     <string name="avatar_title">Avatar</string>
@@ -156,4 +156,51 @@
     <string name="avatar_cat_body">Corpo</string>
     <string name="avatar_equipped_badge">Equipado</string>
     <string name="avatar_try_badge">Testar</string>
+    <string name="avatar_tab_customize">Personalizar</string>
+    <string name="avatar_tab_marketplace">Mercado</string>
+    <string name="avatar_scale_height">Altura</string>
+    <string name="avatar_scale_width">Largura</string>
+    <string name="avatar_scale_head">Cabeça</string>
+    <string name="avatar_scale_depth">Profundidade</string>
+    <string name="avatar_scale_proportion">Proporção</string>
+    <string name="avatar_scale_body_type">Tipo corporal</string>
+    <string name="avatar_reset_scales">Padrão</string>
+    <string name="avatar_item_details">Detalhes do item</string>
+    <string name="avatar_item_free">Grátis</string>
+    <string name="avatar_item_open_roblox">Abrir no Roblox</string>
+    <string name="avatar_item_creator">Criador</string>
+    <string name="avatar_item_id">ID</string>
+
+    <!-- Menus & Secondary Options -->
+    <string name="cd_more_options">Mais opções</string>
+    <string name="cd_search">Pesquisar</string>
+    <string name="cd_updates">Atualizações</string>
+    <string name="menu_check_updates">Verificar atualizações</string>
+    <string name="menu_security_info">Segurança da sessão</string>
+    <string name="menu_user_id">Copiar ID</string>
+    <string name="btn_play">Jogar</string>
+    <string name="btn_edit_avatar">Editar avatar</string>
+    <string name="btn_see_all">Ver tudo</string>
+
+    <!-- Auto-Updater -->
+    <string name="update_banner_title">Nova versão disponível</string>
+    <string name="update_now">ATUALIZAR AGORA</string>
+    <string name="update_later">DEPOIS</string>
+    <string name="update_dialog_title">Atualização do RuBlox</string>
+    <string name="update_current_version">Versão atual</string>
+    <string name="update_new_version">Nova versão</string>
+    <string name="update_download_btn">Baixar atualização</string>
+    <string name="update_install_btn">Instalar agora</string>
+    <string name="update_check_btn">Verificar agora</string>
+    <string name="update_repo_label">Repositório GitHub (usuario/repositorio)</string>
+    <string name="update_repo_placeholder">Ex.: seuusuario/RuBlox</string>
+    <string name="update_repo_save">Salvar</string>
+    <string name="update_repo_unconfigured">Configure o repositório oficial do GitHub para verificar novas releases.</string>
+    <string name="update_sha_verified">Integridade SHA-256 verificada</string>
+    <string name="update_downloading">Baixando atualização…</string>
+    <string name="update_checking">Verificando releases…</string>
+    <string name="update_up_to_date">Você já está na versão mais recente.</string>
+    <string name="update_keep_current_note">Sua sessão, cache e configurações serão preservados.</string>
+    <string name="btn_close">Fechar</string>
+    <string name="btn_send_feedback">Enviar</string>
 </resources>

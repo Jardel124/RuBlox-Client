@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -25,35 +23,33 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,22 +63,11 @@ import com.example.data.model.AvatarEditorCategory
 import com.example.data.model.CatalogItem
 import com.example.data.model.RobloxGame
 import com.example.data.model.RobloxPlayerSummary
-import com.example.ui.components.CatalogErrorView
+import com.example.ui.components.CreatorRow
 import com.example.ui.components.GameGridCard
-import com.example.ui.components.GameThumbnailImage
 import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.DiscoverCategory
 import com.example.ui.viewmodel.DiscoverState
-
-private val DISCOVER_AVATAR_FILTERS = listOf(
-    null to "Todos",
-    AvatarEditorCategory.HATS to "Chapéus",
-    AvatarEditorCategory.HAIR to "Cabelo",
-    AvatarEditorCategory.FACE to "Rosto",
-    AvatarEditorCategory.SHIRTS to "Camisas",
-    AvatarEditorCategory.PANTS to "Calças",
-    AvatarEditorCategory.LAYERED_CLOTHING to "Roupas 3D",
-)
 
 @Composable
 fun DiscoverScreen(
@@ -98,258 +83,337 @@ fun DiscoverScreen(
     onPlayerClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val focusManager = LocalFocusManager.current
     val ext = LocalRuBloxColors.current
 
     Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .fillMaxSize()
-            .padding(top = 10.dp),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = onQueryChanged,
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.search_placeholder),
-                    color = ext.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            leadingIcon = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 920.dp),
+        ) {
+            // Pill Search Bar matching Roblox Mobile
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(start = 14.dp, end = 4.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = ext.textMuted,
+                    modifier = Modifier.size(20.dp),
                 )
-            },
-            trailingIcon = {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (state.query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.search_placeholder),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = state.query,
+                        onValueChange = onQueryChanged,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSubmitSearch(state.query) }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("discover_search_input"),
+                    )
+                }
                 if (state.query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChanged("") },
-                        modifier = Modifier.testTag("clear_search_btn"),
+                        modifier = Modifier.testTag("discover_clear_search"),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
                             contentDescription = stringResource(R.string.cd_clear_search),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = ext.textMuted,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.medium,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    focusManager.clearFocus()
-                    onSubmitSearch(state.query)
-                },
-            ),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = ext.cardBorder,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                cursorColor = MaterialTheme.colorScheme.primary,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .testTag("discover_search_input"),
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 3 Categories matching Roblox Discover/Search
-        SecondaryTabRow(
-            selectedTabIndex = state.category.ordinal,
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.primary,
-        ) {
-            listOf(
-                DiscoverCategory.EXPERIENCES to R.string.discover_tab_experiences,
-                DiscoverCategory.PEOPLE to R.string.discover_tab_people,
-                DiscoverCategory.AVATAR_ITEMS to R.string.discover_tab_avatar_items,
-            ).forEach { (cat, labelRes) ->
-                Tab(
-                    selected = state.category == cat,
-                    onClick = { onCategorySelected(cat) },
-                    text = {
-                        Text(
-                            text = stringResource(labelRes),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                        )
-                    },
-                    modifier = Modifier.testTag("discover_tab_${cat.name.lowercase()}"),
-                )
             }
-        }
 
-        // Category filter chips when browsing Avatar Items
-        if (state.category == DiscoverCategory.AVATAR_ITEMS) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(DISCOVER_AVATAR_FILTERS) { (cat, label) ->
-                    val selected = state.selectedAvatarCategory == cat
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onAvatarFilterSelected(cat) },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.primary,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = ext.cardBorder,
-                            selectedBorderColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    )
-                }
-            }
-        }
-
-        // Search History strip when query is blank and not loading
-        if (state.query.isBlank() && state.history.isNotEmpty() && state.category != DiscoverCategory.AVATAR_ITEMS) {
+            // Flat underlined category tabs (Experiências | Pessoas | Avatar)
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                    .padding(horizontal = 16.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.search_history_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground,
+                val tabs = listOf(
+                    DiscoverCategory.EXPERIENCES to R.string.discover_tab_experiences,
+                    DiscoverCategory.PEOPLE to R.string.discover_tab_people,
+                    DiscoverCategory.AVATAR_ITEMS to R.string.discover_tab_avatar_items,
                 )
-                TextButton(onClick = onClearHistory) {
-                    Text(
-                        text = stringResource(R.string.search_clear_history),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                tabs.forEach { (cat, resId) ->
+                    val selected = state.category == cat
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onCategorySelected(cat) }
+                            .padding(top = 10.dp)
+                            .testTag("discover_tab_${cat.name}"),
+                    ) {
+                        Text(
+                            text = stringResource(resId),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.onBackground else ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent
+                                ),
+                        )
+                    }
                 }
             }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(state.history, key = { "hist_$it" }) { term ->
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            focusManager.clearFocus()
-                            onSubmitSearch(term)
-                        },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        trailingIcon = {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Optional avatar filter strip when in Avatar Items tab
+            if (state.category == DiscoverCategory.AVATAR_ITEMS) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        FilterChip(
+                            selected = state.selectedAvatarCategory == null,
+                            onClick = { onAvatarFilterSelected(null) },
+                            label = { Text("Todos") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        )
+                    }
+                    val filters = listOf(
+                        AvatarEditorCategory.HATS to "Chapéus",
+                        AvatarEditorCategory.HAIR to "Cabelo",
+                        AvatarEditorCategory.FACE to "Rosto",
+                        AvatarEditorCategory.ACCESSORIES to "Acessórios",
+                        AvatarEditorCategory.SHIRTS to "Camisas",
+                        AvatarEditorCategory.PANTS to "Calças",
+                        AvatarEditorCategory.LAYERED_CLOTHING to "Roupas 3D",
+                    )
+                    items(filters) { (cat, label) ->
+                        FilterChip(
+                            selected = state.selectedAvatarCategory == cat,
+                            onClick = { onAvatarFilterSelected(cat) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            // Recent search history rows (48.dp touch targets fixed!)
+            if (state.history.isNotEmpty() && state.query.isBlank() && state.category != DiscoverCategory.AVATAR_ITEMS) {
+                Column(modifier = Modifier.padding(top = 8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.search_history_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        TextButton(
+                            onClick = onClearHistory,
+                            modifier = Modifier.testTag("clear_search_history"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.search_clear_history),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    state.history.take(6).forEach { term ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable { onSubmitSearch(term) }
+                                .padding(start = 16.dp, end = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = null,
+                                tint = ext.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = term,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
                             IconButton(
                                 onClick = { onRemoveHistory(term) },
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("remove_history_$term"),
                             ) {
-                                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = stringResource(R.string.cd_clear_search),
+                                    tint = ext.textMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
-                        },
-                        label = { Text(term, style = MaterialTheme.typography.labelMedium) },
-                    )
+                        }
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        when {
-            state.isLoading -> {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        // Results area
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 920.dp),
+        ) {
+            when {
+                state.isLoading -> {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
                 }
-            }
-            state.error != null -> {
-                CatalogErrorView(message = state.error, onRetry = { onSubmitSearch(state.query) })
-            }
-            state.category == DiscoverCategory.EXPERIENCES -> {
-                if (state.query.isBlank() && state.experiences.isEmpty()) {
-                    DiscoverEmptyState(
-                        icon = Icons.Outlined.Search,
-                        title = stringResource(R.string.search_hint_title),
-                        body = stringResource(R.string.search_hint_body),
-                    )
-                } else if (state.experiences.isEmpty()) {
-                    DiscoverEmptyState(
+
+                state.error != null -> {
+                    DiscoverCenteredMessage(
                         icon = Icons.Outlined.SearchOff,
-                        title = stringResource(R.string.search_empty_title),
+                        title = state.error,
                         body = stringResource(R.string.search_empty_body),
                     )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 160.dp),
-                        contentPadding = PaddingValues(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(state.experiences, key = { it.universeId }) { game ->
-                            GameGridCard(game = game, onClick = { onGameClick(game) })
-                        }
-                        if (!state.experiencesNextToken.isNullOrBlank()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                LoadMoreButton(loading = state.isLoadingMore, onClick = onLoadMore)
+                }
+
+                state.category == DiscoverCategory.EXPERIENCES -> {
+                    if (state.query.isBlank() && state.experiences.isEmpty()) {
+                        DiscoverCenteredMessage(
+                            icon = Icons.Outlined.Search,
+                            title = stringResource(R.string.search_hint_title),
+                            body = stringResource(R.string.search_hint_body),
+                        )
+                    } else if (state.experiences.isEmpty()) {
+                        DiscoverCenteredMessage(
+                            icon = Icons.Outlined.SearchOff,
+                            title = stringResource(R.string.search_empty_title),
+                            body = stringResource(R.string.search_empty_body),
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 112.dp),
+                            contentPadding = PaddingValues(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(state.experiences, key = { it.universeId }) { game ->
+                                GameGridCard(game = game, onClick = { onGameClick(game) })
+                            }
+                            if (state.experiencesNextToken != null) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    LoadMoreRow(state.isLoadingMore, onLoadMore)
+                                }
                             }
                         }
                     }
                 }
-            }
-            state.category == DiscoverCategory.PEOPLE -> {
-                if (state.people.isEmpty()) {
-                    DiscoverEmptyState(
-                        icon = if (state.query.isBlank()) Icons.Outlined.Person else Icons.Outlined.SearchOff,
-                        title = if (state.query.isBlank()) "Buscar jogadores" else stringResource(R.string.search_empty_title),
-                        body = if (state.query.isBlank()) "Digite pelo menos 2 letras para encontrar perfis públicos." else stringResource(R.string.search_empty_body),
-                    )
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(state.people, key = { it.userId }) { player ->
-                            PlayerSummaryRowCard(player = player, onClick = { onPlayerClick(player.userId) })
-                        }
-                        if (!state.peopleNextCursor.isNullOrBlank()) {
-                            item { LoadMoreButton(loading = state.isLoadingMore, onClick = onLoadMore) }
+
+                state.category == DiscoverCategory.PEOPLE -> {
+                    if (state.query.isBlank() && state.people.isEmpty()) {
+                        DiscoverCenteredMessage(
+                            icon = Icons.Outlined.Person,
+                            title = stringResource(R.string.friends_tab_search),
+                            body = stringResource(R.string.friends_search_placeholder),
+                        )
+                    } else if (state.people.isEmpty()) {
+                        DiscoverCenteredMessage(
+                            icon = Icons.Outlined.SearchOff,
+                            title = stringResource(R.string.search_empty_title),
+                            body = stringResource(R.string.search_empty_body),
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(1),
+                            contentPadding = PaddingValues(vertical = 8.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(state.people, key = { it.userId }) { player ->
+                                DiscoverPlayerRow(player = player, onClick = { onPlayerClick(player.userId) })
+                            }
+                            if (state.peopleNextCursor != null) {
+                                item { LoadMoreRow(state.isLoadingMore, onLoadMore) }
+                            }
                         }
                     }
                 }
-            }
-            state.category == DiscoverCategory.AVATAR_ITEMS -> {
-                if (state.avatarItems.isEmpty()) {
-                    DiscoverEmptyState(
-                        icon = Icons.Outlined.SearchOff,
-                        title = stringResource(R.string.search_empty_title),
-                        body = stringResource(R.string.search_empty_body),
-                    )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 148.dp),
-                        contentPadding = PaddingValues(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(state.avatarItems, key = { "${it.itemType}_${it.id}" }) { item ->
-                            CatalogItemGridCard(item = item)
-                        }
-                        if (!state.avatarItemsNextCursor.isNullOrBlank()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                LoadMoreButton(loading = state.isLoadingMore, onClick = onLoadMore)
+
+                state.category == DiscoverCategory.AVATAR_ITEMS -> {
+                    if (state.avatarItems.isEmpty()) {
+                        DiscoverCenteredMessage(
+                            icon = Icons.Outlined.Checkroom,
+                            title = stringResource(R.string.search_empty_title),
+                            body = stringResource(R.string.search_empty_body),
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 112.dp),
+                            contentPadding = PaddingValues(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(state.avatarItems, key = { it.id }) { item ->
+                                DiscoverCatalogItemTile(item = item)
+                            }
+                            if (state.avatarItemsNextCursor != null) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    LoadMoreRow(state.isLoadingMore, onLoadMore)
+                                }
                             }
                         }
                     }
@@ -360,153 +424,133 @@ fun DiscoverScreen(
 }
 
 @Composable
-fun PlayerSummaryRowCard(
+private fun DiscoverPlayerRow(
     player: RobloxPlayerSummary,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val ext = LocalRuBloxColors.current
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.8.dp, ext.cardBorder),
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("player_row_${player.userId}"),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .testTag("discover_player_${player.userId}"),
         ) {
-            Box(modifier = Modifier.size(48.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                ) {
-                    if (player.avatarHeadshotUrl.isNullOrBlank()) {
-                        Icon(Icons.Outlined.Person, contentDescription = player.displayName, tint = ext.textMuted)
-                    } else {
-                        AsyncImage(
-                            model = player.avatarHeadshotUrl,
-                            contentDescription = player.displayName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+                if (!player.avatarHeadshotUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = player.avatarHeadshotUrl,
+                        contentDescription = player.displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(Icons.Outlined.Person, contentDescription = null, tint = ext.textMuted)
                 }
-                com.example.ui.components.PresenceDot(
-                    presenceType = player.presenceType,
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = player.displayName,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (player.hasVerifiedBadge) {
-                        Icon(
-                            imageVector = Icons.Outlined.Verified,
-                            contentDescription = null,
-                            tint = ext.verifiedBadge,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
+                CreatorRow(
+                    name = player.displayName,
+                    verified = player.hasVerifiedBadge,
+                    textColor = MaterialTheme.colorScheme.onBackground,
+                )
                 Text(
                     text = "@${player.username}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = ext.textMuted,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (!player.lastLocation.isNullOrBlank() && player.presenceType != com.example.data.model.PlayerPresenceType.OFFLINE) {
-                    Text(
-                        text = player.lastLocation,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
-            if (trailingContent != null) trailingContent()
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 76.dp, end = 16.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
     }
 }
 
 @Composable
-private fun CatalogItemGridCard(item: CatalogItem) {
+private fun DiscoverCatalogItemTile(item: CatalogItem) {
     val ext = LocalRuBloxColors.current
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.8.dp, ext.cardBorder),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            GameThumbnailImage(
-                url = item.thumbnailUrl,
-                contentDescription = item.name,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(MaterialTheme.shapes.small),
-            )
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = item.price?.let { if (it == 0) "Grátis" else "R$ $it" } ?: "Catálogo",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+        ) {
+            if (!item.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.thumbnailUrl,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp),
+                )
+            } else {
+                Icon(Icons.Outlined.Checkroom, contentDescription = item.name, tint = ext.textMuted)
+            }
         }
+        Text(
+            text = item.name,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = when (val p = item.price) {
+                null -> item.creatorName
+                0 -> stringResource(R.string.avatar_item_free)
+                else -> "R$ $p"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (item.price == 0) ext.success else ext.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
-private fun LoadMoreButton(loading: Boolean, onClick: () -> Unit) {
+private fun LoadMoreRow(isLoading: Boolean, onLoadMore: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp),
     ) {
-        OutlinedButton(
-            onClick = onClick,
-            enabled = !loading,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.height(48.dp),
-        ) {
-            if (loading) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(modifier = Modifier.width(8.dp))
+        if (isLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+        } else {
+            TextButton(onClick = onLoadMore) {
+                Text(stringResource(R.string.btn_load_more), color = MaterialTheme.colorScheme.primary)
             }
-            Text(stringResource(R.string.btn_load_more))
         }
     }
 }
 
 @Composable
-private fun DiscoverEmptyState(
+private fun DiscoverCenteredMessage(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     body: String,
 ) {
+    val ext = LocalRuBloxColors.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -514,10 +558,20 @@ private fun DiscoverEmptyState(
             .fillMaxSize()
             .padding(32.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+        Icon(icon, contentDescription = null, tint = ext.textMuted, modifier = Modifier.size(44.dp))
         Spacer(modifier = Modifier.height(12.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = ext.textMuted,
+            textAlign = TextAlign.Center,
+        )
     }
 }

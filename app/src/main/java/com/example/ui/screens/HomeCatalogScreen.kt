@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,15 +14,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,13 +57,6 @@ import com.example.ui.components.launchRobloxExperience
 import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.CatalogUiState
 
-/**
- * Roblox-faithful Home screen featuring:
- * - User greeting with real avatar
- * - Horizontal Friends/Connections strip with live online presence dots
- * - Continue Playing / Sponsored (when returned by Roblox API)
- * - Recommended for you, Featured, Popular, and Most Played ranked experiences
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeCatalogScreen(
@@ -82,35 +73,53 @@ fun HomeCatalogScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val ext = LocalRuBloxColors.current
 
     when (catalogState) {
         is CatalogUiState.Loading -> {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = modifier.fillMaxSize(),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = stringResource(R.string.catalog_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.55f)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(4) {
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    repeat(3) {
+                        Box(
+                            modifier = Modifier
+                                .size(120.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                        )
+                    }
                 }
             }
         }
 
-        is CatalogUiState.Error -> {
-            CatalogErrorView(
-                message = catalogState.message,
-                onRetry = onRefresh,
-                modifier = modifier,
-            )
-        }
+        is CatalogUiState.Error -> CatalogErrorView(message = catalogState.message, onRetry = onRefresh, modifier = modifier)
 
         is CatalogUiState.Success -> {
             val catalog = catalogState.catalog
@@ -119,292 +128,243 @@ fun HomeCatalogScreen(
                 onRefresh = onRefresh,
                 modifier = modifier.fillMaxSize(),
             ) {
-                LazyColumn(
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("home_catalog_list"),
-                ) {
-                    // Roblox-style greeting header
-                    item(key = "home_greeting") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .clickable { if (userProfile != null) onOpenOwnProfile() else onOpenAuth() },
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
-                            ) {
-                                val avatar = userProfile?.avatarHeadshotUrl
-                                if (avatar.isNullOrBlank()) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Person,
-                                        contentDescription = null,
-                                        tint = ext.textMuted,
-                                    )
-                                } else {
-                                    AsyncImage(
-                                        model = avatar,
-                                        contentDescription = userProfile.displayName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (userProfile != null) {
-                                        "${stringResource(R.string.home_greeting_prefix)} ${userProfile.displayName}"
-                                    } else {
-                                        stringResource(R.string.home_greeting_guest)
-                                    },
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = if (userProfile != null) "@${userProfile.username}" else stringResource(R.string.app_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-
-                    // Guest mode transparent banner
-                    if (isGuestMode && userProfile == null) {
-                        item(key = "guest_banner") {
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(22.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 920.dp)
+                            .testTag("home_catalog_list"),
+                    ) {
+                        // Subtle guest prompt strip (only when not logged in)
+                        if (isGuestMode) {
+                            item {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.LockOpen,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
                                         Text(
                                             text = stringResource(R.string.guest_banner_text),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
                                         )
-                                    }
-                                    TextButton(
-                                        onClick = onOpenAuth,
-                                        modifier = Modifier.testTag("guest_banner_login_btn"),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.guest_banner_action),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
+                                        TextButton(
+                                            onClick = onOpenAuth,
+                                            modifier = Modifier.testTag("guest_sign_in_btn"),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.guest_banner_action),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // Horizontal Friends / Connections Strip (when logged in and friends exist)
-                    if (friends.isNotEmpty()) {
-                        item(key = "friends_strip_header") {
-                            SectionHeader(
-                                title = stringResource(R.string.home_connections_strip),
-                                trailingText = "${friends.size}",
-                            )
-                        }
-                        item(key = "friends_strip") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(friends.take(15), key = { "hf_${it.userId}" }) { friend ->
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
+                        // Compact greeting row with circular user avatar
+                        if (userProfile != null) {
+                            item {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(onClick = onOpenOwnProfile)
+                                        .padding(horizontal = 16.dp)
+                                        .testTag("home_greeting_row"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .width(68.dp)
-                                            .clickable { onFriendClick(friend.userId) }
-                                            .testTag("home_friend_${friend.userId}"),
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainer),
                                     ) {
-                                        Box(modifier = Modifier.size(58.dp)) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                                    .border(1.dp, ext.cardBorder, CircleShape),
-                                            ) {
-                                                if (friend.avatarHeadshotUrl.isNullOrBlank()) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Person,
-                                                        contentDescription = friend.displayName,
-                                                        tint = ext.textMuted,
-                                                    )
-                                                } else {
-                                                    AsyncImage(
-                                                        model = friend.avatarHeadshotUrl,
-                                                        contentDescription = friend.displayName,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    )
-                                                }
-                                            }
-                                            PresenceDot(
-                                                presenceType = friend.presenceType,
-                                                modifier = Modifier.align(Alignment.BottomEnd),
+                                        if (!userProfile.avatarHeadshotUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = userProfile.avatarHeadshotUrl,
+                                                contentDescription = userProfile.displayName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
+                                        } else {
+                                            Icon(Icons.Outlined.Person, contentDescription = null)
                                         }
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                    }
+                                    Column {
                                         Text(
-                                            text = friend.displayName,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = userProfile.displayName,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onBackground,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center,
+                                        )
+                                        Text(
+                                            text = "@${userProfile.username}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LocalRuBloxColors.current.textMuted,
                                         )
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // Continue Playing (when real data is returned)
-                    if (catalog.continuePlaying.isNotEmpty()) {
-                        item(key = "continue_header") {
-                            SectionHeader(title = stringResource(R.string.section_continue))
-                        }
-                        item(key = "continue_row") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(catalog.continuePlaying, key = { "cont_${it.universeId}" }) { game ->
-                                    RobloxGameCard(game = game, onClick = { onGameClick(game) })
+                        // Friends / Connections horizontal circle strip (signature Roblox Home element)
+                        if (friends.isNotEmpty()) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeader(title = stringResource(R.string.home_connections_strip))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(friends.take(20), key = { it.userId }) { friend ->
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                                modifier = Modifier
+                                                    .width(68.dp)
+                                                    .clickable { onFriendClick(friend.userId) }
+                                                    .testTag("home_friend_${friend.userId}"),
+                                            ) {
+                                                Box(modifier = Modifier.size(62.dp)) {
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                                                    ) {
+                                                        if (!friend.avatarHeadshotUrl.isNullOrBlank()) {
+                                                            AsyncImage(
+                                                                model = friend.avatarHeadshotUrl,
+                                                                contentDescription = friend.displayName,
+                                                                contentScale = ContentScale.Crop,
+                                                                modifier = Modifier.fillMaxSize(),
+                                                            )
+                                                        } else {
+                                                            Icon(Icons.Outlined.Person, contentDescription = null)
+                                                        }
+                                                    }
+                                                    PresenceDot(
+                                                        presenceType = friend.presenceType,
+                                                        sizeDp = 15,
+                                                        modifier = Modifier.align(Alignment.BottomEnd),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = friend.displayName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onBackground,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Featured Hero Row
-                    if (catalog.featured.isNotEmpty()) {
-                        item(key = "featured_header") {
-                            SectionHeader(
-                                title = stringResource(R.string.section_featured),
-                                trailingText = "AO VIVO",
-                            )
-                        }
-                        item(key = "featured_carousel") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(catalog.featured, key = { "feat_${it.universeId}" }) { game ->
-                                    FeaturedGameCard(
-                                        game = game,
-                                        onClick = { onGameClick(game) },
-                                        onOpen = { launchRobloxExperience(context, game.rootPlaceId) },
-                                    )
+                        // Continue Playing / Featured 16:9 horizontal carousel
+                        if (catalog.featured.isNotEmpty()) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeader(title = stringResource(R.string.section_continue))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(catalog.featured, key = { it.universeId }) { game ->
+                                            FeaturedGameCard(
+                                                game = game,
+                                                onClick = { onGameClick(game) },
+                                                onOpen = { launchRobloxExperience(context, game.rootPlaceId) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Recommended For You
-                    if (catalog.recommendations.isNotEmpty()) {
-                        item(key = "rec_header") {
-                            SectionHeader(title = stringResource(R.string.section_recommendations))
-                        }
-                        item(key = "rec_row") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(catalog.recommendations, key = { "rec_${it.universeId}" }) { game ->
-                                    RobloxGameCard(game = game, onClick = { onGameClick(game) })
+                        // Recommended square rounded carousel
+                        if (catalog.recommendations.isNotEmpty()) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeader(title = stringResource(R.string.section_recommendations))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(catalog.recommendations, key = { it.universeId }) { game ->
+                                            RobloxGameCard(game = game, onClick = { onGameClick(game) })
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Sponsored (only shown when Roblox actually returns sponsored entries)
-                    if (catalog.sponsored.isNotEmpty()) {
-                        item(key = "sponsored_header") {
-                            SectionHeader(title = stringResource(R.string.section_sponsored))
-                        }
-                        item(key = "sponsored_row") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(catalog.sponsored, key = { "spon_${it.universeId}" }) { game ->
-                                    RobloxGameCard(game = game, onClick = { onGameClick(game) })
+                        // Popular square rounded carousel
+                        if (catalog.popular.isNotEmpty()) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeader(title = stringResource(R.string.section_popular))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(catalog.popular, key = { it.universeId }) { game ->
+                                            RobloxGameCard(game = game, onClick = { onGameClick(game) })
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Popular
-                    if (catalog.popular.isNotEmpty()) {
-                        item(key = "pop_header") {
-                            SectionHeader(title = stringResource(R.string.section_popular))
-                        }
-                        item(key = "pop_row") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(catalog.popular, key = { "pop_${it.universeId}" }) { game ->
-                                    RobloxGameCard(game = game, onClick = { onGameClick(game) })
+                        // Sponsored carousel (only if real data returned)
+                        if (catalog.sponsored.isNotEmpty()) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeader(title = stringResource(R.string.section_sponsored))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(catalog.sponsored, key = { it.universeId }) { game ->
+                                            RobloxGameCard(game = game, onClick = { onGameClick(game) })
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Most Played Ranked List
-                    if (catalog.mostPlayed.isNotEmpty()) {
-                        item(key = "most_played_header") {
-                            SectionHeader(
-                                title = stringResource(R.string.section_most_played),
-                                trailingText = "TOP ${catalog.mostPlayed.size.coerceAtMost(8)}",
-                            )
-                        }
-                        itemsIndexed(
-                            items = catalog.mostPlayed.take(8),
-                            key = { _, game -> "rank_${game.universeId}" },
-                        ) { idx, game ->
-                            RankedGameRow(
-                                rank = idx + 1,
-                                game = game,
-                                onClick = { onGameClick(game) },
-                                onOpen = { launchRobloxExperience(context, game.rootPlaceId) },
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
+                        // Most Played clean flat hairline list
+                        if (catalog.mostPlayed.isNotEmpty()) {
+                            item {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                SectionHeader(title = stringResource(R.string.section_most_played))
+                            }
+                            itemsIndexed(catalog.mostPlayed.take(10), key = { _, g -> g.universeId }) { idx, game ->
+                                RankedGameRow(
+                                    rank = idx + 1,
+                                    game = game,
+                                    onClick = { onGameClick(game) },
+                                    onOpen = { launchRobloxExperience(context, game.rootPlaceId) },
+                                )
+                            }
                         }
                     }
                 }

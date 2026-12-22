@@ -155,16 +155,25 @@ data class AvatarAssetItem(
     val thumbnailUrl: String? = null,
     val isEquipped: Boolean = false,
     val isOwned: Boolean = true,
+    val meta: AvatarAccessoryMeta? = null,
+    val isUnavailable: Boolean = false,
 )
 
 data class AvatarConfig(
     val avatarType: AvatarType = AvatarType.R15,
     val bodyColors: AvatarBodyColors = AvatarBodyColors(),
+    val bodyColorsRgb: ResolvedBodyColorsRgb? = null,
     val wearingAssets: List<AvatarAssetItem> = emptyList(),
-    val heightScale: Float = 1f,
-    val widthScale: Float = 1f,
-    val headScale: Float = 1f,
-)
+    val scales: AvatarScales = AvatarScales(),
+    val defaultShirtApplied: Boolean = false,
+    val defaultPantsApplied: Boolean = false,
+) {
+    val heightScale: Float get() = scales.height
+    val widthScale: Float get() = scales.width
+    val headScale: Float get() = scales.head
+
+    fun toAvatarLook(): AvatarLook = AvatarLook.fromConfig(this, bodyColorsRgb)
+}
 
 data class CatalogItem(
     val id: Long,

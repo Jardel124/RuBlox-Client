@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,26 +18,31 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,440 +67,614 @@ import com.example.R
 import com.example.avatar3d.Avatar3DViewport
 import com.example.avatar3d.RobloxRigBuilder
 import com.example.data.model.AvatarAssetItem
+import com.example.data.model.AvatarConfig
 import com.example.data.model.AvatarEditorCategory
+import com.example.data.model.AvatarScales
 import com.example.data.model.AvatarType
 import com.example.data.model.CatalogItem
 import com.example.data.model.RobloxBrickColorPalette
 import com.example.data.model.RobloxUserProfile
-import com.example.ui.components.GameThumbnailImage
 import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.AvatarEditorState
+import com.example.ui.viewmodel.AvatarEditorSubMode
 import com.example.ui.viewmodel.AvatarViewMode
+import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AvatarEditorScreen(
     userProfile: RobloxUserProfile?,
     state: AvatarEditorState,
     onSetViewMode: (AvatarViewMode) -> Unit,
+    onSetSubMode: (AvatarEditorSubMode) -> Unit,
     onRefresh3D: () -> Unit,
     onSelectCategory: (AvatarEditorCategory) -> Unit,
     onSetAvatarType: (AvatarType) -> Unit,
     onSetBodyColor: (String, Int) -> Unit,
+    onSetScale: ((AvatarScales) -> AvatarScales) -> Unit,
+    onResetScales: () -> Unit,
     onToggleAsset: (AvatarAssetItem) -> Unit,
+    onSelectCatalogItem: (CatalogItem?) -> Unit,
     onSaveChanges: () -> Unit,
     onResetChanges: () -> Unit,
     onOpenAuth: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalRuBloxColors.current
-    var selectedBodyPart by remember { mutableStateOf("all") }
+    val context = LocalContext.current
 
-    val rigModel = remember(state.draftType, state.draftBodyColors) {
-        RobloxRigBuilder.buildRigModel(state.draftType, state.draftBodyColors)
+    // Live AvatarLook built from current draft (reflects R6/R15, colors, scales, clothing & accessories immediately!)
+    val draftWearingAssets = remember(state.draftWearingIds, state.wearingAssetsMap) {
+        state.draftWearingIds.mapNotNull { state.wearingAssetsMap[it] }
+    }
+    val liveRigModel = remember(
+        state.draftType,
+        state.draftBodyColors,
+        state.draftScales,
+        draftWearingAssets,
+        state.originalConfig.defaultShirtApplied,
+        state.originalConfig.defaultPantsApplied,
+    ) {
+        val draftConfig = AvatarConfig(
+            avatarType = state.draftType,
+            bodyColors = state.draftBodyColors,
+            wearingAssets = draftWearingAssets,
+            scales = state.draftScales,
+            defaultShirtApplied = state.originalConfig.defaultShirtApplied,
+            defaultPantsApplied = state.originalConfig.defaultPantsApplied,
+        )
+        RobloxRigBuilder.buildLookModel(draftConfig.toAvatarLook())
     }
 
-    val activeModel = when {
-        state.viewMode == AvatarViewMode.REAL_OBJ_3D && state.real3DModel != null -> state.real3DModel
-        else -> rigModel
+    val modelToRender = if (state.viewMode == AvatarViewMode.REAL_OBJ_3D && state.real3DModel != null) {
+        state.real3DModel
+    } else {
+        liveRigModel
     }
 
-    val categories = remember { AvatarEditorCategory.entries }
-
-    LazyColumn(
-        contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .testTag("avatar_editor_screen"),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // Real 3D Avatar Viewport Header
-        item(key = "avatar_stage") {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Full-width borderless 3D Avatar stage (Roblox Avatar Editor layout)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(268.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    if (state.viewMode == AvatarViewMode.RENDER_2D) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(276.dp)
-                                .clip(MaterialTheme.shapes.large)
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .border(1.dp, ext.cardBorder, MaterialTheme.shapes.large),
-                        ) {
-                            val img = userProfile?.avatarFullUrl ?: userProfile?.avatarHeadshotUrl
-                            if (!img.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = img,
-                                    contentDescription = userProfile?.displayName ?: "Avatar",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize().padding(14.dp),
-                                )
-                            } else {
-                                Text(
-                                    text = stringResource(R.string.avatar_mode_2d),
-                                    color = ext.textMuted,
-                                )
-                            }
-                        }
-                    } else {
-                        Avatar3DViewport(
-                            model = activeModel,
-                            badgeText = if (state.viewMode == AvatarViewMode.REAL_OBJ_3D && state.real3DModel != null) {
-                                stringResource(R.string.avatar_mode_3d_obj)
-                            } else {
-                                "${stringResource(R.string.avatar_mode_3d_rig)} • ${state.draftType.name}"
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(276.dp),
+                if (state.viewMode == AvatarViewMode.RENDER_2D && !userProfile?.avatarFullUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = userProfile.avatarFullUrl,
+                        contentDescription = userProfile.displayName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                    )
+                } else {
+                    Avatar3DViewport(
+                        model = modelToRender,
+                        stageBackground = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // Compact top-left mode pill (OBJ / Rig / 2D)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                        .padding(3.dp),
+                ) {
+                    if (state.real3DModel != null) {
+                        StageMiniChip(
+                            label = "OBJ",
+                            selected = state.viewMode == AvatarViewMode.REAL_OBJ_3D,
+                            onClick = { onSetViewMode(AvatarViewMode.REAL_OBJ_3D) },
                         )
                     }
-
-                    // Loading overlay for real 3D OBJ fetch
-                    if (state.isLoading3D) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(14.dp)
-                                .size(22.dp),
-                            strokeWidth = 2.dp,
+                    StageMiniChip(
+                        label = "3D",
+                        selected = state.viewMode == AvatarViewMode.RIG_3D || (state.viewMode == AvatarViewMode.REAL_OBJ_3D && state.real3DModel == null),
+                        onClick = { onSetViewMode(AvatarViewMode.RIG_3D) },
+                    )
+                    if (!userProfile?.avatarFullUrl.isNullOrBlank()) {
+                        StageMiniChip(
+                            label = "2D",
+                            selected = state.viewMode == AvatarViewMode.RENDER_2D,
+                            onClick = { onSetViewMode(AvatarViewMode.RENDER_2D) },
                         )
-                    } else if (userProfile != null) {
-                        IconButton(
-                            onClick = onRefresh3D,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(4.dp)
-                                .testTag("refresh_avatar_3d_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = stringResource(R.string.cd_refresh_catalog),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                    }
+                }
+
+                // Top-right R6/R15 switch & refresh
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                            .padding(3.dp),
+                    ) {
+                        StageMiniChip(
+                            label = "R6",
+                            selected = state.draftType == AvatarType.R6,
+                            onClick = { onSetAvatarType(AvatarType.R6) },
+                        )
+                        StageMiniChip(
+                            label = "R15",
+                            selected = state.draftType == AvatarType.R15,
+                            onClick = { onSetAvatarType(AvatarType.R15) },
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefresh3D,
+                        enabled = !state.isLoading3D,
+                        modifier = Modifier.testTag("avatar_refresh_3d_btn"),
+                    ) {
+                        if (state.isLoading3D) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.cd_refresh_catalog))
                         }
                     }
                 }
 
-                // View mode + R6 / R15 selector row
+                // Subtle notice inside stage bottom-left if OBJ is auth-restricted
+                if (!state.avatar3DNotice.isNullOrBlank() && state.real3DModel == null && state.viewMode != AvatarViewMode.RENDER_2D) {
+                    Text(
+                        text = state.avatar3DNotice,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            // Guest notice banner if not authenticated
+            if (userProfile == null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.guest_banner_text),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted,
+                    )
+                    TextButton(onClick = onOpenAuth) {
+                        Text(stringResource(R.string.guest_banner_action), color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            // Primary underlined tabs: Personalizar | Mercado
+            Row(modifier = Modifier.fillMaxWidth()) {
+                val subTabs = listOf(
+                    AvatarEditorSubMode.CUSTOMIZE to R.string.avatar_tab_customize,
+                    AvatarEditorSubMode.MARKETPLACE to R.string.avatar_tab_marketplace,
+                )
+                subTabs.forEach { (mode, resId) ->
+                    val selected = state.subMode == mode
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSetSubMode(mode) }
+                            .padding(top = 12.dp)
+                            .testTag("avatar_subtab_${mode.name}"),
+                    ) {
+                        Text(
+                            text = stringResource(resId),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.onBackground else ext.textMuted,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Horizontal category pill strip
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(AvatarEditorCategory.entries) { cat ->
+                    val selected = state.selectedCategory == cat
+                    val label = when (cat) {
+                        AvatarEditorCategory.CHARACTERS -> stringResource(R.string.avatar_cat_characters)
+                        AvatarEditorCategory.HEAD -> stringResource(R.string.avatar_cat_head)
+                        AvatarEditorCategory.FACE -> stringResource(R.string.avatar_cat_face)
+                        AvatarEditorCategory.HAIR -> stringResource(R.string.avatar_cat_hair)
+                        AvatarEditorCategory.HATS -> stringResource(R.string.avatar_cat_hats)
+                        AvatarEditorCategory.ACCESSORIES -> stringResource(R.string.avatar_cat_accessories)
+                        AvatarEditorCategory.CLASSIC_CLOTHING -> stringResource(R.string.avatar_cat_classic)
+                        AvatarEditorCategory.LAYERED_CLOTHING -> stringResource(R.string.avatar_cat_layered)
+                        AvatarEditorCategory.SHIRTS -> stringResource(R.string.avatar_cat_shirts)
+                        AvatarEditorCategory.PANTS -> stringResource(R.string.avatar_cat_pants)
+                        AvatarEditorCategory.ANIMATIONS -> stringResource(R.string.avatar_cat_animations)
+                        AvatarEditorCategory.BODY -> stringResource(R.string.avatar_cat_body)
+                    }
+                    Surface(
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .clickable { onSelectCategory(cat) }
+                            .testTag("avatar_cat_${cat.name}"),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+
+            // Inline feedback banner
+            state.saveFeedback?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.saveError) MaterialTheme.colorScheme.error else ext.success,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+
+            // Content panel (Body colors + Scales OR Owned / Marketplace Grid)
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (state.selectedCategory == AvatarEditorCategory.BODY) {
+                    BodyColorsAndScalesPanel(
+                        state = state,
+                        onSetBodyColor = onSetBodyColor,
+                        onSetScale = onSetScale,
+                        onResetScales = onResetScales,
+                    )
+                } else if (state.isLoadingCategory) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = if (state.hasUnsavedChanges) 88.dp else 20.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (state.subMode == AvatarEditorSubMode.CUSTOMIZE) {
+                            if (state.ownedItems.isNotEmpty()) {
+                                items(state.ownedItems, key = { "owned_${it.id}" }) { asset ->
+                                    val equipped = state.draftWearingIds.contains(asset.id)
+                                    OwnedEditorTile(
+                                        asset = asset,
+                                        equipped = equipped,
+                                        onClick = { onToggleAsset(asset) },
+                                    )
+                                }
+                            } else {
+                                item(span = { GridItemSpan(3) }) {
+                                    Text(
+                                        text = state.categoryNotice ?: "Nenhum item desta categoria no inventário.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ext.textMuted,
+                                        modifier = Modifier.padding(vertical = 18.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            if (state.catalogItems.isNotEmpty()) {
+                                items(state.catalogItems, key = { "cat_${it.id}" }) { item ->
+                                    CatalogEditorTile(
+                                        item = item,
+                                        onClick = { onSelectCatalogItem(item) },
+                                    )
+                                }
+                            } else {
+                                item(span = { GridItemSpan(3) }) {
+                                    Text(
+                                        text = state.categoryNotice ?: "Nenhum item encontrado no catálogo.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ext.textMuted,
+                                        modifier = Modifier.padding(vertical = 18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating Save / Undo bar only when there are unsaved changes
+        if (state.hasUnsavedChanges) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onResetChanges,
+                        enabled = !state.isSaving,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.avatar_reset_btn))
+                    }
+                    Button(
+                        onClick = onSaveChanges,
+                        enabled = !state.isSaving,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("avatar_save_btn"),
+                    ) {
+                        if (state.isSaving) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.avatar_saving))
+                        } else {
+                            Text(stringResource(R.string.avatar_save_btn), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Catalog Item Detail Sheet (fixes dead CatalogEditorTile!)
+    state.selectedCatalogItem?.let { item ->
+        ModalBottomSheet(
+            onDismissRequest = { onSelectCatalogItem(null) },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    ) {
+                        if (!item.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = item.thumbnailUrl,
+                                contentDescription = item.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp),
+                            )
+                        } else {
+                            Icon(Icons.Outlined.Checkroom, contentDescription = null)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "${stringResource(R.string.avatar_item_creator)}: ${item.creatorName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.textMuted,
+                        )
+                        Text(
+                            text = when (val p = item.price) {
+                                null -> "${stringResource(R.string.avatar_item_id)}: ${item.id}"
+                                0 -> stringResource(R.string.avatar_item_free)
+                                else -> "R$ $p"
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (item.price == 0) ext.success else MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (item.description.isNotBlank()) {
+                    Text(
+                        text = item.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.roblox.com/catalog/${item.id}"))
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.avatar_item_open_roblox))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyColorsAndScalesPanel(
+    state: AvatarEditorState,
+    onSetBodyColor: (String, Int) -> Unit,
+    onSetScale: ((AvatarScales) -> AvatarScales) -> Unit,
+    onResetScales: () -> Unit,
+) {
+    val ext = LocalRuBloxColors.current
+    var selectedPart by remember { mutableStateOf("all") }
+    val parts = listOf("all" to "Tudo", "head" to "Cabeça", "torso" to "Torso", "arms" to "Braços", "legs" to "Pernas")
+    val activeColorId = when (selectedPart) {
+        "head" -> state.draftBodyColors.headColorId
+        "torso" -> state.draftBodyColors.torsoColorId
+        "arms" -> state.draftBodyColors.leftArmColorId
+        "legs" -> state.draftBodyColors.leftLegColorId
+        else -> state.draftBodyColors.torsoColorId
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(6),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 6.dp,
+            bottom = if (state.hasUnsavedChanges) 88.dp else 24.dp,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(6) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+                parts.forEach { (key, label) ->
+                    val selected = selectedPart == key
+                    Surface(
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clickable { selectedPart = key },
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        items(RobloxBrickColorPalette.bodyToneColors, key = { it.id }) { entry ->
+            val selected = activeColorId == entry.id
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .aspectRatio(1f)
+                    .clip(CircleShape)
+                    .background(Color(entry.hex))
+                    .border(
+                        width = if (selected) 3.dp else 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else ext.cardBorder,
+                        shape = CircleShape,
+                    )
+                    .clickable { onSetBodyColor(selectedPart, entry.id) },
+            ) {
+                if (selected) {
+                    Icon(
+                        Icons.Outlined.Check,
+                        contentDescription = entry.name,
+                        tint = if (entry.id == 26) Color.White else Color.Black,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        // All 6 Roblox AvatarScales sliders (height, width, head, depth, proportion, bodyType)
+        item(span = { GridItemSpan(6) }) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 18.dp),
+            ) {
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ModeChip(
-                            label = "OBJ 3D",
-                            selected = state.viewMode == AvatarViewMode.REAL_OBJ_3D,
-                            enabled = state.real3DModel != null,
-                            onClick = { onSetViewMode(AvatarViewMode.REAL_OBJ_3D) },
-                        )
-                        ModeChip(
-                            label = "Rig 3D",
-                            selected = state.viewMode == AvatarViewMode.RIG_3D,
-                            enabled = true,
-                            onClick = { onSetViewMode(AvatarViewMode.RIG_3D) },
-                        )
-                        ModeChip(
-                            label = "2D",
-                            selected = state.viewMode == AvatarViewMode.RENDER_2D,
-                            enabled = userProfile != null,
-                            onClick = { onSetViewMode(AvatarViewMode.RENDER_2D) },
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ModeChip(
-                            label = "R6",
-                            selected = state.draftType == AvatarType.R6,
-                            enabled = true,
-                            onClick = { onSetAvatarType(AvatarType.R6) },
-                        )
-                        ModeChip(
-                            label = "R15",
-                            selected = state.draftType == AvatarType.R15,
-                            enabled = true,
-                            onClick = { onSetAvatarType(AvatarType.R15) },
-                        )
-                    }
-                }
-
-                // Honest notice for guest users or avatar-3d auth requirement
-                if (userProfile == null) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.avatar_guest_notice),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = onOpenAuth) {
-                                Text(stringResource(R.string.guest_banner_action), color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                } else if (!state.avatar3DNotice.isNullOrBlank() && state.real3DModel == null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .background(ext.warningContainer)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                    ) {
-                        Icon(Icons.Outlined.Info, contentDescription = null, tint = ext.warning, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = state.avatar3DNotice,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-
-                // Save / Undo bar when changes exist
-                AnimatedVisibility(visible = state.hasUnsavedChanges || !state.saveFeedback.isNullOrBlank()) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (state.saveError) ext.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, if (state.saveError) MaterialTheme.colorScheme.error else ext.cardBorder),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(12.dp),
-                        ) {
-                            val bannerText = state.saveFeedback
-                                ?: stringResource(R.string.avatar_unsaved_changes)
-                            Text(
-                                text = bannerText,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (state.saveError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            )
-                            if (state.hasUnsavedChanges && userProfile != null) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedButton(
-                                        onClick = onResetChanges,
-                                        enabled = !state.isSaving,
-                                        shape = MaterialTheme.shapes.small,
-                                        modifier = Modifier.weight(1f).height(48.dp),
-                                    ) {
-                                        Icon(Icons.Outlined.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(stringResource(R.string.avatar_reset_btn))
-                                    }
-                                    Button(
-                                        onClick = onSaveChanges,
-                                        enabled = !state.isSaving,
-                                        shape = MaterialTheme.shapes.small,
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White),
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("avatar_save_btn"),
-                                    ) {
-                                        if (state.isSaving) {
-                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(stringResource(R.string.avatar_saving))
-                                        } else {
-                                            Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(stringResource(R.string.avatar_save_btn))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 12 Avatar Editor Category Tabs
-        item(key = "category_tabs") {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(categories) { cat ->
-                    val selected = state.selectedCategory == cat
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectCategory(cat) },
-                        label = {
-                            Text(
-                                text = categoryLabel(cat),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = ext.cardBorder,
-                            selectedBorderColor = MaterialTheme.colorScheme.primary,
-                        ),
-                        modifier = Modifier.testTag("avatar_cat_${cat.name.lowercase()}"),
-                    )
-                }
-            }
-        }
-
-        // Body Color Picker when "Corpo" category is selected
-        if (state.selectedCategory == AvatarEditorCategory.BODY) {
-            item(key = "body_color_picker") {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
                     Text(
-                        text = "Cores do corpo (BrickColor)",
+                        text = "Proporções",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(
-                            listOf(
-                                "all" to "Tudo",
-                                "head" to "Cabeça",
-                                "torso" to "Torso",
-                                "arms" to "Braços",
-                                "legs" to "Pernas",
-                            )
-                        ) { (key, label) ->
-                            ModeChip(
-                                label = label,
-                                selected = selectedBodyPart == key,
-                                enabled = true,
-                                onClick = { selectedBodyPart = key },
-                            )
-                        }
-                    }
-
-                    // 4 rows x 6 authentic BrickColor swatches
-                    val rows = RobloxBrickColorPalette.bodyToneColors.chunked(6)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        rows.forEach { rowColors ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                rowColors.forEach { swatch ->
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .aspectRatio(1f)
-                                            .clip(CircleShape)
-                                            .background(Color(swatch.hex))
-                                            .border(1.5.dp, ext.cardBorder, CircleShape)
-                                            .clickable { onSetBodyColor(selectedBodyPart, swatch.id) }
-                                            .testTag("brick_color_${swatch.id}"),
-                                    ) {}
-                                }
-                            }
-                        }
+                    TextButton(onClick = onResetScales) {
+                        Text(stringResource(R.string.avatar_reset_scales), color = MaterialTheme.colorScheme.primary)
                     }
                 }
-            }
-        } else {
-            // Equipped / Owned Items section
-            if (state.isLoadingCategory) {
-                item(key = "cat_loading") {
-                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
+                val s = state.draftScales
+                ScaleSliderRow(stringResource(R.string.avatar_scale_height), s.height, 0.90f..1.05f) { v ->
+                    onSetScale { it.copy(height = v) }
                 }
-            } else {
-                if (!state.categoryNotice.isNullOrBlank()) {
-                    item(key = "cat_notice") {
-                        Text(
-                            text = state.categoryNotice,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
+                ScaleSliderRow(stringResource(R.string.avatar_scale_width), s.width, 0.70f..1.00f) { v ->
+                    onSetScale { it.copy(width = v) }
                 }
-
-                // Currently worn / owned assets
-                val combinedOwned = (state.ownedItems + state.wearingAssetsMap.values.filter { worn ->
-                    state.selectedCategory.inventoryAssetTypeId == null || worn.assetTypeId == state.selectedCategory.inventoryAssetTypeId
-                }).distinctBy { it.id }
-
-                if (combinedOwned.isNotEmpty()) {
-                    item(key = "owned_header") {
-                        Text(
-                            text = "Seu inventário / Equipados",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                    item(key = "owned_grid") {
-                        val rows = combinedOwned.chunked(3)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        ) {
-                            rows.forEach { row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    row.forEach { asset ->
-                                        val isEquipped = state.draftWearingIds.contains(asset.id)
-                                        AvatarAssetTile(
-                                            asset = asset,
-                                            isEquipped = isEquipped,
-                                            onClick = { onToggleAsset(asset) },
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                                }
-                            }
-                        }
-                    }
+                ScaleSliderRow(stringResource(R.string.avatar_scale_head), s.head, 0.95f..1.00f) { v ->
+                    onSetScale { it.copy(head = v) }
                 }
-
-                // Public catalog items for category
-                if (state.catalogItems.isNotEmpty()) {
-                    item(key = "catalog_header") {
-                        Text(
-                            text = "Catálogo Roblox — ${categoryLabel(state.selectedCategory)}",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                    item(key = "catalog_grid") {
-                        val rows = state.catalogItems.take(18).chunked(3)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        ) {
-                            rows.forEach { row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    row.forEach { item ->
-                                        CatalogEditorTile(
-                                            item = item,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                                }
-                            }
-                        }
-                    }
+                ScaleSliderRow(stringResource(R.string.avatar_scale_depth), s.depth, 0.70f..1.00f) { v ->
+                    onSetScale { it.copy(depth = v) }
+                }
+                ScaleSliderRow(stringResource(R.string.avatar_scale_proportion), s.proportion, 0.0f..1.0f) { v ->
+                    onSetScale { it.copy(proportion = v) }
+                }
+                ScaleSliderRow(stringResource(R.string.avatar_scale_body_type), s.bodyType, 0.0f..1.0f) { v ->
+                    onSetScale { it.copy(bodyType = v) }
                 }
             }
         }
@@ -502,133 +682,167 @@ fun AvatarEditorScreen(
 }
 
 @Composable
-private fun ModeChip(
+private fun ScaleSliderRow(
     label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
 ) {
-    val ext = LocalRuBloxColors.current
-    FilterChip(
-        selected = selected,
-        enabled = enabled,
-        onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.primary,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = enabled,
-            selected = selected,
-            borderColor = ext.cardBorder,
-            selectedBorderColor = MaterialTheme.colorScheme.primary,
-        ),
-    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelMedium)
+            Text(
+                text = String.format(Locale.US, "%d%%", (value * 100).toInt()),
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalRuBloxColors.current.textMuted,
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+            ),
+        )
+    }
 }
 
 @Composable
-private fun AvatarAssetTile(
+private fun StageMiniChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun OwnedEditorTile(
     asset: AvatarAssetItem,
-    isEquipped: Boolean,
+    equipped: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val ext = LocalRuBloxColors.current
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(if (isEquipped) 2.dp else 0.8.dp, if (isEquipped) MaterialTheme.colorScheme.primary else ext.cardBorder),
-        modifier = modifier
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
             .clickable(onClick = onClick)
-            .testTag("avatar_asset_${asset.id}"),
+            .testTag("owned_asset_${asset.id}"),
     ) {
-        Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(8.dp)),
-            ) {
-                GameThumbnailImage(
-                    url = asset.thumbnailUrl,
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(
+                    width = if (equipped) 2.dp else 0.dp,
+                    color = if (equipped) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    shape = RoundedCornerShape(10.dp),
+                ),
+        ) {
+            if (!asset.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = asset.thumbnailUrl,
                     contentDescription = asset.name,
-                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp),
                 )
-                if (isEquipped) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(4.dp)
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    ) {
-                        Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                    }
+            } else {
+                Icon(Icons.Outlined.Checkroom, contentDescription = null, tint = ext.textMuted)
+            }
+            if (equipped) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                ) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                 }
             }
-            Text(
-                text = asset.name,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
+        Text(
+            text = asset.name,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 private fun CatalogEditorTile(
     item: CatalogItem,
-    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
     val ext = LocalRuBloxColors.current
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.8.dp, ext.cardBorder),
-        modifier = modifier,
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("catalog_item_${item.id}"),
     ) {
-        Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            GameThumbnailImage(
-                url = item.thumbnailUrl,
-                contentDescription = item.name,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(8.dp)),
-            )
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = item.price?.let { if (it == 0) "Grátis" else "R$ $it" } ?: "—",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+        ) {
+            if (!item.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.thumbnailUrl,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp),
+                )
+            } else {
+                Icon(Icons.Outlined.Checkroom, contentDescription = null, tint = ext.textMuted)
+            }
         }
+        Text(
+            text = item.name,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = when (val p = item.price) {
+                null -> item.creatorName
+                0 -> stringResource(R.string.avatar_item_free)
+                else -> "R$ $p"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (item.price == 0) ext.success else ext.textMuted,
+            maxLines = 1,
+        )
     }
-}
-
-@Composable
-private fun categoryLabel(category: AvatarEditorCategory): String = when (category) {
-    AvatarEditorCategory.CHARACTERS -> stringResource(R.string.avatar_cat_characters)
-    AvatarEditorCategory.HEAD -> stringResource(R.string.avatar_cat_head)
-    AvatarEditorCategory.FACE -> stringResource(R.string.avatar_cat_face)
-    AvatarEditorCategory.HAIR -> stringResource(R.string.avatar_cat_hair)
-    AvatarEditorCategory.HATS -> stringResource(R.string.avatar_cat_hats)
-    AvatarEditorCategory.ACCESSORIES -> stringResource(R.string.avatar_cat_accessories)
-    AvatarEditorCategory.CLASSIC_CLOTHING -> stringResource(R.string.avatar_cat_classic)
-    AvatarEditorCategory.LAYERED_CLOTHING -> stringResource(R.string.avatar_cat_layered)
-    AvatarEditorCategory.SHIRTS -> stringResource(R.string.avatar_cat_shirts)
-    AvatarEditorCategory.PANTS -> stringResource(R.string.avatar_cat_pants)
-    AvatarEditorCategory.ANIMATIONS -> stringResource(R.string.avatar_cat_animations)
-    AvatarEditorCategory.BODY -> stringResource(R.string.avatar_cat_body)
 }

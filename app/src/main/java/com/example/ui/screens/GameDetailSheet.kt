@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,8 +8,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,11 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,11 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.RobloxGame
@@ -53,7 +49,6 @@ import com.example.data.model.RuBloxFormatters
 import com.example.ui.components.CreatorRow
 import com.example.ui.components.GameThumbnailImage
 import com.example.ui.components.RobloxGameCard
-import com.example.ui.components.RuBloxStatusPill
 import com.example.ui.components.launchRobloxExperience
 import com.example.ui.theme.LocalRuBloxColors
 
@@ -76,13 +71,15 @@ fun GameDetailBottomSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.testTag("game_detail_sheet"),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 28.dp),
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp),
         ) {
             GameThumbnailImage(
                 url = game.bestImageUrl,
@@ -91,11 +88,11 @@ fun GameDetailBottomSheet(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .aspectRatio(16f / 9f)
-                    .clip(MaterialTheme.shapes.large),
+                    .clip(RoundedCornerShape(12.dp)),
             )
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(horizontal = 16.dp),
             ) {
                 Text(
@@ -105,66 +102,30 @@ fun GameDetailBottomSheet(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = game.creatorType.equals("User", ignoreCase = true) && game.creatorId > 0L) {
+                            onCreatorClick(game.creatorId)
+                        }
+                        .padding(vertical = 2.dp),
                 ) {
-                    val canOpenCreator = game.creatorType.equals("User", ignoreCase = true) && game.creatorId > 0L
+                    Text(
+                        text = "${stringResource(R.string.detail_by_creator)} ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted,
+                    )
                     CreatorRow(
-                        name = "${stringResource(R.string.detail_by_creator)} ${game.creatorName}",
+                        name = game.creatorName,
                         verified = game.creatorVerified,
-                        textColor = if (canOpenCreator) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (canOpenCreator) Modifier.clickable { onCreatorClick(game.creatorId) } else Modifier
-                            ),
+                        textColor = MaterialTheme.colorScheme.primary,
                     )
-                    if (game.genre.isNotBlank() && !game.genre.equals("All", ignoreCase = true)) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        RuBloxStatusPill(text = game.genre)
-                    }
                 }
             }
 
-            // Live Stats
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            ) {
-                DetailStatTile(
-                    icon = Icons.Outlined.Group,
-                    label = stringResource(R.string.detail_playing),
-                    value = RuBloxFormatters.formatCompactCount(game.playing),
-                    modifier = Modifier.weight(1f),
-                )
-                game.ratingPercent?.let { pct ->
-                    DetailStatTile(
-                        icon = Icons.Outlined.ThumbUp,
-                        label = stringResource(R.string.detail_rating),
-                        value = "$pct%",
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                DetailStatTile(
-                    icon = Icons.Outlined.Public,
-                    label = stringResource(R.string.detail_visits),
-                    value = RuBloxFormatters.formatCompactCount(game.visits),
-                    modifier = Modifier.weight(1f),
-                )
-                DetailStatTile(
-                    icon = Icons.Outlined.FavoriteBorder,
-                    label = stringResource(R.string.detail_favorites),
-                    value = RuBloxFormatters.formatCompactCount(game.favorites),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Primary Play Action
+            // Bold orange Roblox-style Play button
             Button(
                 onClick = { launchRobloxExperience(context, game.rootPlaceId) },
-                shape = MaterialTheme.shapes.medium,
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = Color.White,
@@ -172,48 +133,82 @@ fun GameDetailBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(54.dp)
-                    .testTag("detail_open_roblox_btn"),
+                    .height(52.dp)
+                    .testTag("btn_open_in_roblox"),
             ) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.btn_open_in_roblox), style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.btn_play),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
             }
 
-            HorizontalDivider(color = ext.cardBorder, modifier = Modifier.padding(horizontal = 16.dp))
+            // Clean flat inline stats row (no 4 boxed mini-cards)
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                InlineGameStat(stringResource(R.string.detail_playing), RuBloxFormatters.formatCompactCount(game.playing))
+                InlineGameStat(stringResource(R.string.detail_visits), RuBloxFormatters.formatCompactCount(game.visits))
+                InlineGameStat(stringResource(R.string.detail_favorites), RuBloxFormatters.formatCompactCount(game.favorites))
+                game.ratingPercent?.let {
+                    InlineGameStat(stringResource(R.string.detail_rating), "$it%")
+                }
+            }
 
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+
+            // About section
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(horizontal = 16.dp),
             ) {
                 Text(
                     text = stringResource(R.string.detail_description_title),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
                     text = game.description.ifBlank { stringResource(R.string.detail_no_description) },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (game.description.isBlank()) ext.textMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 8,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
+            // Recommended horizontal row
             if (isLoadingRecommendations || recommendations.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = stringResource(R.string.detail_recommendations_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     if (isLoadingRecommendations) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(90.dp)) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(100.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp),
+                            )
                         }
                     } else {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(recommendations, key = { "rel_${it.universeId}" }) { rec ->
+                            items(recommendations, key = { it.universeId }) { rec ->
                                 RobloxGameCard(game = rec, onClick = { onSelectRecommendation(rec) })
                             }
                         }
@@ -225,24 +220,18 @@ fun GameDetailBottomSheet(
 }
 
 @Composable
-private fun DetailStatTile(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
+private fun InlineGameStat(label: String, value: String) {
     val ext = LocalRuBloxColors.current
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(12.dp))
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-        Text(value, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = ext.textMuted,
+        )
     }
 }

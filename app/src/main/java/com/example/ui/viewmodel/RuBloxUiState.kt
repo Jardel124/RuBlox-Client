@@ -5,7 +5,11 @@ import com.example.data.model.AvatarAssetItem
 import com.example.data.model.AvatarBodyColors
 import com.example.data.model.AvatarConfig
 import com.example.data.model.AvatarEditorCategory
+import com.example.data.model.AvatarScales
 import com.example.data.model.AvatarType
+import com.example.data.updater.AvailableUpdate
+import com.example.data.updater.UpdateConfig
+import com.example.data.updater.UpdateDownloadProgress
 import com.example.data.model.CatalogItem
 import com.example.data.model.FriendRequestItem
 import com.example.data.model.HomeCatalog
@@ -46,6 +50,27 @@ enum class AvatarViewMode {
     RIG_3D,
     RENDER_2D,
 }
+
+enum class AvatarEditorSubMode {
+    CUSTOMIZE,
+    MARKETPLACE,
+}
+
+data class UpdateUiState(
+    val currentVersion: String = UpdateConfig.CURRENT_VERSION,
+    val repoSlug: String = UpdateConfig.DEFAULT_GITHUB_REPO,
+    val isChecking: Boolean = false,
+    val availableUpdate: AvailableUpdate? = null,
+    val bannerDismissed: Boolean = false,
+    val showDialog: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadProgress: UpdateDownloadProgress? = null,
+    val readyApkPath: String? = null,
+    val sha256Verified: Boolean = false,
+    val sha256Hex: String? = null,
+    val statusMessage: String? = null,
+    val isError: Boolean = false,
+)
 
 sealed interface CatalogUiState {
     data object Loading : CatalogUiState
@@ -100,14 +125,17 @@ data class AvatarEditorState(
     val originalConfig: AvatarConfig = AvatarConfig(),
     val draftType: AvatarType = AvatarType.R15,
     val draftBodyColors: AvatarBodyColors = AvatarBodyColors(),
+    val draftScales: AvatarScales = AvatarScales(),
     val draftWearingIds: Set<Long> = emptySet(),
     val wearingAssetsMap: Map<Long, AvatarAssetItem> = emptyMap(),
+    val subMode: AvatarEditorSubMode = AvatarEditorSubMode.CUSTOMIZE,
     val selectedCategory: AvatarEditorCategory = AvatarEditorCategory.HATS,
     val isLoadingCategory: Boolean = false,
     val ownedItems: List<AvatarAssetItem> = emptyList(),
     val catalogItems: List<CatalogItem> = emptyList(),
     val catalogNextCursor: String? = null,
     val categoryNotice: String? = null,
+    val selectedCatalogItem: CatalogItem? = null,
     val isSaving: Boolean = false,
     val saveFeedback: String? = null,
     val saveError: Boolean = false,
@@ -115,10 +143,12 @@ data class AvatarEditorState(
     val hasUnsavedChanges: Boolean
         get() = draftType != originalConfig.avatarType ||
             draftBodyColors != originalConfig.bodyColors ||
+            draftScales.clamped() != originalConfig.scales.clamped() ||
             draftWearingIds != originalConfig.wearingAssets.map { it.id }.toSet()
 }
 
 data class ViewedPlayerState(
+    val userId: Long = 0L,
     val isLoading: Boolean = false,
     val error: String? = null,
     val profile: RobloxUserProfile? = null,
@@ -150,4 +180,5 @@ data class RuBloxUiState(
     val isLoadingRelated: Boolean = false,
     val isRefreshingProfile: Boolean = false,
     val profileMessage: String? = null,
+    val updateState: UpdateUiState = UpdateUiState(),
 )

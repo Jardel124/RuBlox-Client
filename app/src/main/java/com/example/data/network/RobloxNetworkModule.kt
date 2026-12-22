@@ -25,12 +25,18 @@ object RobloxNetworkModule {
 
     private const val HTTP_CACHE_BYTES = 24L * 1024L * 1024L // 24 MB
     private const val IMAGE_CACHE_BYTES = 48L * 1024L * 1024L // 48 MB
-    private const val USER_AGENT = "RuBlox/0.0.1.2 (Android)"
+    private const val USER_AGENT = "RuBlox/0.0.2.1 (Android)"
 
     private val csrfTokenRef = AtomicReference<String?>(null)
+    @Volatile
+    private var cookieRotationListener: ((String) -> Unit)? = null
 
     fun clearCsrfToken() {
         csrfTokenRef.set(null)
+    }
+
+    fun setCookieRotationListener(listener: ((String) -> Unit)?) {
+        cookieRotationListener = listener
     }
 
     fun createOkHttpClient(context: Context): OkHttpClient {
@@ -66,6 +72,13 @@ object RobloxNetworkModule {
 
                 val response = chain.proceed(builder.build())
 
+                // Respect Roblox dynamic .ROBLOSECURITY rotation via Set-Cookie (May 2026+ change)
+                if (isOfficial) {
+                    extractRotatedSessionCookie(response.headers("Set-Cookie"))?.let { rotated ->
+                        cookieRotationListener?.invoke(rotated)
+                    }
+                }
+
                 // If Roblox responds with 403 + x-csrf-token header, cache it in memory and retry once
                 if (isOfficial && isMutation && response.code == 403) {
                     val freshToken = response.header("x-csrf-token") ?: response.header("X-CSRF-TOKEN")
@@ -77,12 +90,29 @@ object RobloxNetworkModule {
                             .header("Accept", "application/json")
                             .header("X-CSRF-TOKEN", freshToken)
                             .build()
-                        return@addInterceptor chain.proceed(retryRequest)
+                        val retryResp = chain.proceed(retryRequest)
+                        extractRotatedSessionCookie(retryResp.headers("Set-Cookie"))?.let { rotated ->
+                            cookieRotationListener?.invoke(rotated)
+                        }
+                        return@addInterceptor retryResp
                     }
                 }
                 response
             }
             .build()
+    }
+
+    private fun extractRotatedSessionCookie(setCookieHeaders: List<String>): String? {
+        for (header in setCookieHeaders) {
+            val trimmed = header.trim()
+            if (trimmed.startsWith(".ROBLOSECURITY=")) {
+                val rawValue = trimmed.removePrefix(".ROBLOSECURITY=").substringBefore(";").trim()
+                if (rawValue.length >= 32) {
+                    return RobloxDomainValidator.sanitizeCookieInput(rawValue)
+                }
+            }
+        }
+        return null
     }
 
     /**

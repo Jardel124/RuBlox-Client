@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,49 +14,37 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.PersonRemove
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,10 +56,8 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.PlayerPresenceType
 import com.example.data.model.RobloxPlayerSummary
-import com.example.ui.components.CatalogErrorView
+import com.example.ui.components.CreatorRow
 import com.example.ui.components.PresenceDot
-import com.example.ui.components.RuBloxLogo
-import com.example.ui.components.SectionHeader
 import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.FriendsState
 import com.example.ui.viewmodel.FriendsSubTab
@@ -88,6 +71,7 @@ fun FriendsScreen(
     onRefreshRequests: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onSubmitSearch: () -> Unit,
+    onLoadMoreSearch: () -> Unit,
     onPlayerClick: (Long) -> Unit,
     onSendRequest: (Long) -> Unit,
     onAcceptRequest: (Long) -> Unit,
@@ -97,171 +81,228 @@ fun FriendsScreen(
     onLoginWithCookies: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val ext = LocalRuBloxColors.current
+
     if (!isAuthenticated) {
-        FriendsAuthGate(
-            onLoginWithRoblox = onLoginWithRoblox,
-            onLoginWithCookies = onLoginWithCookies,
-            modifier = modifier,
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(28.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Group,
+                contentDescription = null,
+                tint = ext.textMuted,
+                modifier = Modifier.size(52.dp),
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.friends_title),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.friends_auth_required),
+                style = MaterialTheme.typography.bodyMedium,
+                color = ext.textMuted,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(22.dp))
+            Button(
+                onClick = onLoginWithRoblox,
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp)
+                    .height(48.dp),
+            ) {
+                Text(stringResource(R.string.btn_login_roblox))
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onLoginWithCookies,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp)
+                    .height(48.dp),
+            ) {
+                Text(stringResource(R.string.btn_login_cookies))
+            }
+        }
         return
     }
 
-    val ext = LocalRuBloxColors.current
-    val focusManager = LocalFocusManager.current
-    var pendingRemoveFriend by remember { mutableStateOf<RobloxPlayerSummary?>(null) }
-
-    Column(modifier = modifier.fillMaxSize()) {
-        SecondaryTabRow(
-            selectedTabIndex = state.activeSubTab.ordinal,
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.primary,
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 920.dp),
         ) {
-            listOf(
-                FriendsSubTab.FRIENDS to "${stringResource(R.string.friends_tab_all)} (${state.friends.size})",
-                FriendsSubTab.REQUESTS to "${stringResource(R.string.friends_tab_requests)} (${state.requests.size})",
-                FriendsSubTab.SEARCH to stringResource(R.string.friends_tab_search),
-            ).forEach { (tab, label) ->
-                Tab(
-                    selected = state.activeSubTab == tab,
-                    onClick = { onSelectSubTab(tab) },
-                    text = {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                        )
-                    },
-                    modifier = Modifier.testTag("friends_tab_${tab.name.lowercase()}"),
-                )
-            }
-        }
-
-        AnimatedVisibility(visible = !state.actionFeedback.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
+            // Minimal Roblox header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                shape = MaterialTheme.shapes.small,
+                    .padding(start = 16.dp, end = 4.dp, top = 8.dp),
             ) {
                 Text(
-                    text = state.actionFeedback.orEmpty(),
+                    text = stringResource(R.string.friends_title),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                IconButton(
+                    onClick = {
+                        when (state.activeSubTab) {
+                            FriendsSubTab.FRIENDS -> onRefreshFriends()
+                            FriendsSubTab.REQUESTS -> onRefreshRequests()
+                            FriendsSubTab.SEARCH -> onSubmitSearch()
+                        }
+                    },
+                    modifier = Modifier.testTag("friends_refresh_btn"),
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.cd_refresh_catalog))
+                }
+            }
+
+            // Flat underlined tabs
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                val tabs = listOf(
+                    FriendsSubTab.FRIENDS to "${stringResource(R.string.friends_tab_all)} (${state.friends.size})",
+                    FriendsSubTab.REQUESTS to if (state.requests.isNotEmpty()) {
+                        "${stringResource(R.string.friends_tab_requests)} (${state.requests.size})"
+                    } else {
+                        stringResource(R.string.friends_tab_requests)
+                    },
+                    FriendsSubTab.SEARCH to stringResource(R.string.friends_tab_search),
+                )
+                tabs.forEach { (tab, label) ->
+                    val selected = state.activeSubTab == tab
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSelectSubTab(tab) }
+                            .padding(top = 8.dp)
+                            .testTag("friends_tab_${tab.name}"),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.onBackground else ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+            state.actionFeedback?.let { msg ->
+                Text(
+                    text = msg,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }
 
-        when (state.activeSubTab) {
-            FriendsSubTab.FRIENDS -> {
-                when {
-                    state.isLoadingFriends -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
-                    state.friendsError != null -> CatalogErrorView(message = state.friendsError, onRetry = onRefreshFriends)
-                    state.friends.isEmpty() -> {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxSize().padding(28.dp),
-                        ) {
-                            Icon(Icons.Outlined.Group, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(stringResource(R.string.friends_empty_title), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(stringResource(R.string.friends_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 920.dp),
+        ) {
+            when (state.activeSubTab) {
+                FriendsSubTab.FRIENDS -> {
+                    if (state.isLoadingFriends) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
-                    }
-                    else -> {
-                        val online = state.friends.filter { it.presenceType != PlayerPresenceType.OFFLINE }
+                    } else if (state.friends.isEmpty()) {
+                        EmptySocialView(
+                            title = stringResource(R.string.friends_empty_title),
+                            body = stringResource(R.string.friends_empty_body),
+                        )
+                    } else {
+                        val onlineFriends = state.friends.filter { it.presenceType != PlayerPresenceType.OFFLINE }
                         LazyColumn(
-                            contentPadding = PaddingValues(vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(vertical = 10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            if (online.isNotEmpty()) {
-                                item(key = "online_header") {
-                                    SectionHeader(
-                                        title = stringResource(R.string.friends_online_title),
-                                        trailingText = "${online.size}",
+                            if (onlineFriends.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "${stringResource(R.string.friends_online_title)} (${onlineFriends.size})",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                     )
-                                }
-                                item(key = "online_row") {
                                     LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        items(online, key = { "on_${it.userId}" }) { f ->
+                                        items(onlineFriends, key = { it.userId }) { friend ->
                                             Column(
                                                 horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
                                                 modifier = Modifier
                                                     .width(66.dp)
-                                                    .clickable { onPlayerClick(f.userId) },
+                                                    .clickable { onPlayerClick(friend.userId) },
                                             ) {
-                                                Box(modifier = Modifier.size(54.dp)) {
-                                                    Box(
-                                                        contentAlignment = Alignment.Center,
-                                                        modifier = Modifier
-                                                            .fillMaxSize()
-                                                            .clip(CircleShape)
-                                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                                    ) {
-                                                        if (f.avatarHeadshotUrl.isNullOrBlank()) {
-                                                            Icon(Icons.Outlined.Person, contentDescription = f.displayName, tint = ext.textMuted)
-                                                        } else {
-                                                            AsyncImage(
-                                                                model = f.avatarHeadshotUrl,
-                                                                contentDescription = f.displayName,
-                                                                contentScale = ContentScale.Crop,
-                                                                modifier = Modifier.fillMaxSize(),
-                                                            )
-                                                        }
-                                                    }
-                                                    PresenceDot(presenceType = f.presenceType, modifier = Modifier.align(Alignment.BottomEnd))
+                                                Box(modifier = Modifier.size(58.dp)) {
+                                                    PlayerAvatarCircle(friend.avatarHeadshotUrl, friend.displayName, 58)
+                                                    PresenceDot(friend.presenceType, Modifier.align(Alignment.BottomEnd), 14)
                                                 }
                                                 Text(
-                                                    text = f.displayName,
+                                                    text = friend.displayName,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onBackground,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
                                     }
-                                }
-                            }
-                            item(key = "all_header") {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
-                                ) {
-                                    SectionHeader(
-                                        title = stringResource(R.string.friends_tab_all),
-                                        modifier = Modifier.weight(1f),
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(top = 6.dp),
+                                        thickness = 0.5.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant,
                                     )
-                                    IconButton(onClick = onRefreshFriends) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.cd_refresh_catalog))
-                                    }
                                 }
                             }
-                            items(state.friends, key = { "fr_${it.userId}" }) { friend ->
-                                PlayerSummaryRowCard(
+
+                            items(state.friends, key = { it.userId }) { friend ->
+                                FriendListRow(
                                     player = friend,
                                     onClick = { onPlayerClick(friend.userId) },
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    trailingContent = {
-                                        IconButton(
-                                            onClick = { pendingRemoveFriend = friend },
-                                            modifier = Modifier.testTag("remove_friend_${friend.userId}"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.PersonRemove,
-                                                contentDescription = stringResource(R.string.btn_remove_friend),
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(20.dp),
+                                    trailing = {
+                                        TextButton(onClick = { onRemoveFriend(friend.userId) }) {
+                                            Text(
+                                                text = "Remover",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ext.textMuted,
                                             )
                                         }
                                     },
@@ -270,148 +311,152 @@ fun FriendsScreen(
                         }
                     }
                 }
-            }
 
-            FriendsSubTab.REQUESTS -> {
-                when {
-                    state.isLoadingRequests -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
-                    state.requestsError != null -> CatalogErrorView(message = state.requestsError, onRetry = onRefreshRequests)
-                    state.requests.isEmpty() -> {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxSize().padding(28.dp),
-                        ) {
-                            Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = stringResource(R.string.friends_requests_empty),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
+                FriendsSubTab.REQUESTS -> {
+                    if (state.isLoadingRequests) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
-                    }
-                    else -> {
+                    } else if (state.requests.isEmpty()) {
+                        EmptySocialView(
+                            title = stringResource(R.string.friends_tab_requests),
+                            body = stringResource(R.string.friends_requests_empty),
+                        )
+                    } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(vertical = 8.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(state.requests, key = { "req_${it.userId}" }) { req ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(0.8.dp, ext.cardBorder),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onPlayerClick(req.userId) },
-                                ) {
+                            items(state.requests, key = { it.userId }) { req ->
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.padding(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onPlayerClick(req.userId) }
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
                                     ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                        ) {
-                                            if (req.avatarHeadshotUrl.isNullOrBlank()) {
-                                                Icon(Icons.Outlined.Person, contentDescription = req.displayName, tint = ext.textMuted)
-                                            } else {
-                                                AsyncImage(
-                                                    model = req.avatarHeadshotUrl,
-                                                    contentDescription = req.displayName,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                            }
-                                        }
+                                        PlayerAvatarCircle(req.avatarHeadshotUrl, req.displayName, 48)
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = req.displayName,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                            CreatorRow(
+                                                name = req.displayName,
+                                                verified = req.hasVerifiedBadge,
+                                                textColor = MaterialTheme.colorScheme.onBackground,
                                             )
                                             Text(
                                                 text = "@${req.username}",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = ext.textMuted,
                                             )
                                         }
-                                        IconButton(
-                                            onClick = { onAcceptRequest(req.userId) },
-                                            modifier = Modifier.testTag("accept_req_${req.userId}"),
-                                        ) {
-                                            Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.btn_accept_friend), tint = ext.success)
+                                        TextButton(onClick = { onDeclineRequest(req.userId) }) {
+                                            Text(stringResource(R.string.btn_decline_friend), color = ext.textMuted)
                                         }
-                                        IconButton(
-                                            onClick = { onDeclineRequest(req.userId) },
-                                            modifier = Modifier.testTag("decline_req_${req.userId}"),
+                                        Button(
+                                            onClick = { onAcceptRequest(req.userId) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                         ) {
-                                            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.btn_decline_friend), tint = MaterialTheme.colorScheme.error)
+                                            Text(stringResource(R.string.btn_accept_friend))
                                         }
                                     }
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 76.dp, end = 16.dp),
+                                        thickness = 0.5.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            FriendsSubTab.SEARCH -> {
-                Column(modifier = Modifier.fillMaxSize().padding(top = 12.dp)) {
-                    OutlinedTextField(
-                        value = state.searchQuery,
-                        onValueChange = onSearchQueryChanged,
-                        placeholder = { Text(stringResource(R.string.friends_search_placeholder), color = ext.textMuted) },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.medium,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
-                            focusManager.clearFocus()
-                            onSubmitSearch()
-                        }),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = ext.cardBorder,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        ),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("friends_search_input"),
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    if (state.isSearchingPeople) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        }
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize(),
+                FriendsSubTab.SEARCH -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(horizontal = 14.dp),
                         ) {
-                            items(state.searchResults, key = { "sr_${it.userId}" }) { player ->
-                                PlayerSummaryRowCard(
-                                    player = player,
-                                    onClick = { onPlayerClick(player.userId) },
-                                    trailingContent = {
-                                        IconButton(
-                                            onClick = { onSendRequest(player.userId) },
-                                            modifier = Modifier.testTag("add_friend_${player.userId}"),
-                                        ) {
-                                            Icon(Icons.Outlined.PersonAdd, contentDescription = stringResource(R.string.btn_add_friend), tint = MaterialTheme.colorScheme.primary)
-                                        }
-                                    },
+                            Icon(Icons.Outlined.Search, contentDescription = null, tint = ext.textMuted, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (state.searchQuery.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.friends_search_placeholder),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ext.textMuted,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = state.searchQuery,
+                                    onValueChange = onSearchQueryChanged,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("friends_search_input"),
                                 )
+                            }
+                        }
+
+                        if (state.isSearchingPeople && state.searchResults.isEmpty()) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            }
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(state.searchResults, key = { it.userId }) { player ->
+                                    FriendListRow(
+                                        player = player,
+                                        onClick = { onPlayerClick(player.userId) },
+                                        trailing = {
+                                            TextButton(
+                                                onClick = { onSendRequest(player.userId) },
+                                                modifier = Modifier.testTag("send_friend_${player.userId}"),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.btn_add_friend),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                                if (state.searchNextCursor != null) {
+                                    item {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 8.dp),
+                                        ) {
+                                            if (state.isSearchingPeople) {
+                                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                TextButton(
+                                                    onClick = onLoadMoreSearch,
+                                                    modifier = Modifier.testTag("friends_load_more_btn"),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.btn_load_more),
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -419,72 +464,112 @@ fun FriendsScreen(
             }
         }
     }
+}
 
-    pendingRemoveFriend?.let { friend ->
-        AlertDialog(
-            onDismissRequest = { pendingRemoveFriend = null },
-            title = { Text("Remover amigo?") },
-            text = { Text("Deseja remover ${friend.displayName} (@${friend.username}) da sua lista de amigos?") },
-            dismissButton = {
-                TextButton(onClick = { pendingRemoveFriend = null }) { Text(stringResource(R.string.btn_cancel)) }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        pendingRemoveFriend = null
-                        onRemoveFriend(friend.userId)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color.White),
-                ) {
-                    Text(stringResource(R.string.btn_remove_friend))
+@Composable
+private fun FriendListRow(
+    player: RobloxPlayerSummary,
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    val ext = LocalRuBloxColors.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .testTag("friend_row_${player.userId}"),
+        ) {
+            Box(modifier = Modifier.size(48.dp)) {
+                PlayerAvatarCircle(player.avatarHeadshotUrl, player.displayName, 48)
+                if (player.presenceType != PlayerPresenceType.OFFLINE) {
+                    PresenceDot(player.presenceType, Modifier.align(Alignment.BottomEnd), 13)
                 }
-            },
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                CreatorRow(
+                    name = player.displayName,
+                    verified = player.hasVerifiedBadge,
+                    textColor = MaterialTheme.colorScheme.onBackground,
+                )
+                val subtitle = when (player.presenceType) {
+                    PlayerPresenceType.IN_GAME -> player.lastLocation?.takeIf { it.isNotBlank() } ?: stringResource(R.string.status_in_game)
+                    PlayerPresenceType.ONLINE -> stringResource(R.string.status_online)
+                    PlayerPresenceType.IN_STUDIO -> stringResource(R.string.status_in_studio)
+                    else -> "@${player.username}"
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (player.presenceType) {
+                        PlayerPresenceType.IN_GAME -> ext.presenceInGame
+                        PlayerPresenceType.ONLINE -> ext.presenceOnline
+                        PlayerPresenceType.IN_STUDIO -> ext.presenceInStudio
+                        else -> ext.textMuted
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            trailing()
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 76.dp, end = 16.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
         )
     }
 }
 
 @Composable
-private fun FriendsAuthGate(
-    onLoginWithRoblox: () -> Unit,
-    onLoginWithCookies: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun PlayerAvatarCircle(url: String?, contentDescription: String, sizeDp: Int) {
     val ext = LocalRuBloxColors.current
-    Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxSize().padding(20.dp)) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, ext.cardBorder),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(24.dp),
-            ) {
-                RuBloxLogo(size = 84.dp, showGlow = true)
-                Text(stringResource(R.string.friends_title), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                Text(stringResource(R.string.friends_auth_required), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                Spacer(modifier = Modifier.height(4.dp))
-                Button(
-                    onClick = onLoginWithRoblox,
-                    shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                ) {
-                    Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.btn_login_roblox))
-                }
-                OutlinedButton(
-                    onClick = onLoginWithCookies,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                ) {
-                    Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.btn_login_cookies))
-                }
-            }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        if (!url.isNullOrBlank()) {
+            AsyncImage(
+                model = url,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(Icons.Outlined.Person, contentDescription = null, tint = ext.textMuted)
         }
+    }
+}
+
+@Composable
+private fun EmptySocialView(title: String, body: String) {
+    val ext = LocalRuBloxColors.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+    ) {
+        Icon(Icons.Outlined.Group, contentDescription = null, tint = ext.textMuted, modifier = Modifier.size(44.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = ext.textMuted,
+            textAlign = TextAlign.Center,
+        )
     }
 }

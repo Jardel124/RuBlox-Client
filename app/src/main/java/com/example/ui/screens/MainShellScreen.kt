@@ -1,14 +1,19 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -24,37 +29,38 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.components.RuBloxLogo
-import com.example.ui.components.RuBloxWordmark
+import com.example.ui.components.UpdateAvailableBanner
+import com.example.ui.components.UpdateDialog
 import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.RuBloxUiState
@@ -85,31 +91,8 @@ fun MainShellScreen(
 ) {
     val ext = LocalRuBloxColors.current
     val pendingRequestsCount = uiState.friends.requests.size
-
-    // Overlay another player's full profile when tapped anywhere in the app
-    val viewedPlayer = uiState.viewedPlayer
-    if (viewedPlayer != null) {
-        ViewedPlayerProfileScreen(
-            state = viewedPlayer,
-            onBack = vm::closeViewedPlayerProfile,
-            onGameClick = vm::openGameDetails,
-            onAddFriend = vm::sendFriendRequest,
-            onRemoveFriend = vm::removeFriend,
-            onAcceptFriend = vm::acceptFriendRequest,
-            onDeclineFriend = vm::declineFriendRequest,
-        )
-        uiState.selectedGame?.let { selected ->
-            GameDetailBottomSheet(
-                game = selected,
-                recommendations = uiState.relatedRecommendations,
-                isLoadingRecommendations = uiState.isLoadingRelated,
-                onSelectRecommendation = vm::openGameDetails,
-                onCreatorClick = vm::openPlayerProfile,
-                onDismiss = vm::closeGameDetails,
-            )
-        }
-        return
-    }
+    val updateState = uiState.updateState
+    val showUpdateBanner = updateState.availableUpdate != null && !updateState.bannerDismissed
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
@@ -118,90 +101,75 @@ fun MainShellScreen(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        ) {
-                            RuBloxLogo(size = 34.dp)
-                            RuBloxWordmark(showVersionPill = true)
-                        }
-                    },
-                    actions = {
-                        if (uiState.activeTab == MainTab.HOME) {
-                            IconButton(
-                                onClick = { vm.loadCatalog(isRefresh = true) },
-                                modifier = Modifier.testTag("topbar_refresh_btn"),
-                            ) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.cd_refresh_catalog))
-                            }
-                        }
-                        val avatarUrl = uiState.userProfile?.avatarHeadshotUrl
-                        if (!avatarUrl.isNullOrBlank() && uiState.activeTab != MainTab.PROFILE) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clickable { vm.selectTab(MainTab.PROFILE) }
-                                    .testTag("topbar_avatar_btn"),
-                            ) {
-                                AsyncImage(
-                                    model = avatarUrl,
-                                    contentDescription = uiState.userProfile.displayName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        actionIconContentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                )
+                // Minimal per-screen Roblox-style header (no bulky logo/pill repeated on every tab)
+                when (uiState.activeTab) {
+                    MainTab.HOME -> {
+                        TopAppBar(
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    RuBloxLogo(size = 28.dp)
+                                    Text(
+                                        text = stringResource(R.string.nav_home),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                }
+                            },
+                            actions = {
+                                IconButton(
+                                    onClick = { vm.selectTab(MainTab.DISCOVER) },
+                                    modifier = Modifier.testTag("home_search_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Search,
+                                        contentDescription = stringResource(R.string.cd_search),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = vm::openUpdateDialog,
+                                    modifier = Modifier.testTag("home_updates_btn"),
+                                ) {
+                                    if (updateState.availableUpdate != null) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(
+                                                    containerColor = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(8.dp),
+                                                )
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.SystemUpdate,
+                                                contentDescription = stringResource(R.string.cd_updates),
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.SystemUpdate,
+                                            contentDescription = stringResource(R.string.cd_updates),
+                                        )
+                                    }
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                                titleContentColor = MaterialTheme.colorScheme.onBackground,
+                                actionIconContentColor = MaterialTheme.colorScheme.onBackground,
+                            ),
+                        )
+                    }
+                    else -> Unit // Discover, Avatar, Friends, and Profile render their own clean Roblox-style headers
+                }
             },
             bottomBar = {
                 if (!useNavRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.border(0.5.dp, ext.cardBorder),
-                    ) {
-                        FIVE_TAB_DESTINATIONS.forEach { dest ->
-                            val selected = uiState.activeTab == dest.tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { vm.selectTab(dest.tab) },
-                                icon = {
-                                    NavTabIcon(
-                                        dest = dest,
-                                        selected = selected,
-                                        badgeCount = if (dest.tab == MainTab.FRIENDS) pendingRequestsCount else 0,
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(dest.labelRes),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = ext.textMuted,
-                                    unselectedTextColor = ext.textMuted,
-                                ),
-                                modifier = Modifier.testTag(dest.testTag),
-                            )
-                        }
-                    }
+                    RobloxBottomNavBar(
+                        activeTab = uiState.activeTab,
+                        pendingRequestsCount = pendingRequestsCount,
+                        onSelectTab = vm::selectTab,
+                    )
                 }
             },
         ) { innerPadding ->
@@ -213,9 +181,7 @@ fun MainShellScreen(
                 if (useNavRail) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .border(0.5.dp, ext.cardBorder),
+                        modifier = Modifier.fillMaxHeight(),
                     ) {
                         FIVE_TAB_DESTINATIONS.forEach { dest ->
                             val selected = uiState.activeTab == dest.tab
@@ -239,7 +205,7 @@ fun MainShellScreen(
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
                                     selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    indicatorColor = Color.Transparent,
                                     unselectedIconColor = ext.textMuted,
                                     unselectedTextColor = ext.textMuted,
                                 ),
@@ -249,81 +215,117 @@ fun MainShellScreen(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (uiState.activeTab) {
-                        MainTab.HOME -> HomeCatalogScreen(
-                            userProfile = uiState.userProfile,
-                            friends = uiState.friends.friends,
-                            catalogState = uiState.catalogState,
-                            isRefreshing = uiState.isRefreshingCatalog,
-                            isGuestMode = uiState.userProfile == null,
-                            onRefresh = { vm.loadCatalog(isRefresh = true) },
-                            onGameClick = vm::openGameDetails,
-                            onFriendClick = vm::openPlayerProfile,
-                            onOpenAuth = vm::openAuthScreenFromGuest,
-                            onOpenOwnProfile = { vm.selectTab(MainTab.PROFILE) },
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    if (showUpdateBanner && updateState.availableUpdate != null) {
+                        UpdateAvailableBanner(
+                            currentVersion = updateState.currentVersion,
+                            newVersion = updateState.availableUpdate.versionTag,
+                            onUpdateNow = vm::openUpdateDialog,
+                            onLater = vm::dismissUpdateBanner,
                         )
+                    }
 
-                        MainTab.DISCOVER -> DiscoverScreen(
-                            state = uiState.discover,
-                            onCategorySelected = vm::selectDiscoverCategory,
-                            onAvatarFilterSelected = vm::selectDiscoverAvatarFilter,
-                            onQueryChanged = vm::onDiscoverQueryChanged,
-                            onSubmitSearch = vm::submitDiscoverSearch,
-                            onLoadMore = vm::loadMoreDiscoverResults,
-                            onRemoveHistory = vm::removeSearchHistoryItem,
-                            onClearHistory = vm::clearSearchHistory,
-                            onGameClick = vm::openGameDetails,
-                            onPlayerClick = vm::openPlayerProfile,
-                        )
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when (uiState.activeTab) {
+                            MainTab.HOME -> HomeCatalogScreen(
+                                userProfile = uiState.userProfile,
+                                friends = uiState.friends.friends,
+                                catalogState = uiState.catalogState,
+                                isRefreshing = uiState.isRefreshingCatalog,
+                                isGuestMode = uiState.userProfile == null,
+                                onRefresh = { vm.loadCatalog(isRefresh = true) },
+                                onGameClick = vm::openGameDetails,
+                                onFriendClick = vm::openPlayerProfile,
+                                onOpenAuth = vm::openAuthScreenFromGuest,
+                                onOpenOwnProfile = { vm.selectTab(MainTab.PROFILE) },
+                            )
 
-                        MainTab.AVATAR -> AvatarEditorScreen(
-                            userProfile = uiState.userProfile,
-                            state = uiState.avatarEditor,
-                            onSetViewMode = vm::setAvatarViewMode,
-                            onRefresh3D = { vm.fetchRealSelf3DModel() },
-                            onSelectCategory = vm::selectAvatarCategory,
-                            onSetAvatarType = vm::setDraftAvatarType,
-                            onSetBodyColor = vm::setDraftBodyColor,
-                            onToggleAsset = vm::toggleDraftAsset,
-                            onSaveChanges = vm::saveAvatarChanges,
-                            onResetChanges = vm::resetAvatarDraft,
-                            onOpenAuth = vm::openAuthScreenFromGuest,
-                        )
+                            MainTab.DISCOVER -> DiscoverScreen(
+                                state = uiState.discover,
+                                onCategorySelected = vm::selectDiscoverCategory,
+                                onAvatarFilterSelected = vm::selectDiscoverAvatarFilter,
+                                onQueryChanged = vm::onDiscoverQueryChanged,
+                                onSubmitSearch = vm::submitDiscoverSearch,
+                                onLoadMore = vm::loadMoreDiscoverResults,
+                                onRemoveHistory = vm::removeSearchHistoryItem,
+                                onClearHistory = vm::clearSearchHistory,
+                                onGameClick = vm::openGameDetails,
+                                onPlayerClick = vm::openPlayerProfile,
+                            )
 
-                        MainTab.FRIENDS -> FriendsScreen(
-                            isAuthenticated = uiState.userProfile != null,
-                            state = uiState.friends,
-                            onSelectSubTab = vm::selectFriendsSubTab,
-                            onRefreshFriends = vm::loadFriends,
-                            onRefreshRequests = vm::loadFriendRequests,
-                            onSearchQueryChanged = vm::onFriendsSearchQueryChanged,
-                            onSubmitSearch = vm::submitFriendsPeopleSearch,
-                            onPlayerClick = vm::openPlayerProfile,
-                            onSendRequest = vm::sendFriendRequest,
-                            onAcceptRequest = vm::acceptFriendRequest,
-                            onDeclineRequest = vm::declineFriendRequest,
-                            onRemoveFriend = vm::removeFriend,
-                            onLoginWithRoblox = vm::navigateToRobloxWebLogin,
-                            onLoginWithCookies = vm::navigateToCookieLogin,
-                        )
+                            MainTab.AVATAR -> AvatarEditorScreen(
+                                userProfile = uiState.userProfile,
+                                state = uiState.avatarEditor,
+                                onSetViewMode = vm::setAvatarViewMode,
+                                onSetSubMode = vm::setAvatarSubMode,
+                                onRefresh3D = { vm.fetchRealSelf3DModel() },
+                                onSelectCategory = vm::selectAvatarCategory,
+                                onSetAvatarType = vm::setDraftAvatarType,
+                                onSetBodyColor = vm::setDraftBodyColor,
+                                onSetScale = vm::setDraftScale,
+                                onResetScales = vm::resetDraftScales,
+                                onToggleAsset = vm::toggleDraftAsset,
+                                onSelectCatalogItem = vm::selectCatalogItemDetail,
+                                onSaveChanges = vm::saveAvatarChanges,
+                                onResetChanges = vm::resetAvatarDraft,
+                                onOpenAuth = vm::openAuthScreenFromGuest,
+                            )
 
-                        MainTab.PROFILE -> ProfileScreen(
-                            userProfile = uiState.userProfile,
-                            avatarConfig = uiState.avatarEditor.originalConfig,
-                            self3DModel = uiState.selfAvatar3DModel,
-                            self3DNotice = uiState.selfAvatar3DNotice,
-                            isRefreshing = uiState.isRefreshingProfile,
-                            statusMessage = uiState.profileMessage,
-                            onRefreshProfile = vm::refreshProfile,
-                            onGameClick = vm::openGameDetails,
-                            onLogout = vm::logout,
-                            onLoginWithRoblox = vm::navigateToRobloxWebLogin,
-                            onLoginWithCookies = vm::navigateToCookieLogin,
-                        )
+                            MainTab.FRIENDS -> FriendsScreen(
+                                isAuthenticated = uiState.userProfile != null,
+                                state = uiState.friends,
+                                onSelectSubTab = vm::selectFriendsSubTab,
+                                onRefreshFriends = vm::loadFriends,
+                                onRefreshRequests = vm::loadFriendRequests,
+                                onSearchQueryChanged = vm::onFriendsSearchQueryChanged,
+                                onSubmitSearch = vm::submitFriendsPeopleSearch,
+                                onLoadMoreSearch = vm::loadMoreFriendsSearch,
+                                onPlayerClick = vm::openPlayerProfile,
+                                onSendRequest = vm::sendFriendRequest,
+                                onAcceptRequest = vm::acceptFriendRequest,
+                                onDeclineRequest = vm::declineFriendRequest,
+                                onRemoveFriend = vm::removeFriend,
+                                onLoginWithRoblox = vm::navigateToRobloxWebLogin,
+                                onLoginWithCookies = vm::navigateToCookieLogin,
+                            )
+
+                            MainTab.PROFILE -> ProfileScreen(
+                                userProfile = uiState.userProfile,
+                                avatarConfig = uiState.avatarEditor.originalConfig,
+                                self3DModel = uiState.selfAvatar3DModel,
+                                self3DNotice = uiState.selfAvatar3DNotice,
+                                isRefreshing = uiState.isRefreshingProfile,
+                                statusMessage = uiState.profileMessage,
+                                onRefreshProfile = vm::refreshProfile,
+                                onEditAvatar = { vm.selectTab(MainTab.AVATAR) },
+                                onCheckUpdates = vm::openUpdateDialog,
+                                onGameClick = vm::openGameDetails,
+                                onLogout = vm::logout,
+                                onLoginWithRoblox = vm::navigateToRobloxWebLogin,
+                                onLoginWithCookies = vm::navigateToCookieLogin,
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        // Overlay another player's profile WITHOUT unmounting the Scaffold (preserves scroll positions!)
+        val viewedPlayer = uiState.viewedPlayer
+        if (viewedPlayer != null) {
+            ViewedPlayerProfileScreen(
+                state = viewedPlayer,
+                onBack = vm::closeViewedPlayerProfile,
+                onRetry = vm::retryViewedPlayerProfile,
+                onGameClick = vm::openGameDetails,
+                onAddFriend = vm::sendFriendRequest,
+                onRemoveFriend = vm::removeFriend,
+                onAcceptFriend = vm::acceptFriendRequest,
+                onDeclineFriend = vm::declineFriendRequest,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            )
         }
 
         uiState.selectedGame?.let { selected ->
@@ -336,6 +338,80 @@ fun MainShellScreen(
                 onDismiss = vm::closeGameDetails,
             )
         }
+
+        if (updateState.showDialog) {
+            UpdateDialog(
+                state = updateState,
+                onCheckNow = { vm.checkForUpdates(manual = true) },
+                onSaveRepo = vm::saveUpdateRepoSlug,
+                onStartDownload = vm::startUpdateDownload,
+                onConfirmInstall = vm::confirmInstallUpdate,
+                onDismiss = vm::closeUpdateDialog,
+            )
+        }
+    }
+}
+
+/**
+ * Slim, flat 5-tab bottom navigation bar faithful to the official Roblox mobile app.
+ * No chunky indicator pills; crisp orange highlight for active tab.
+ */
+@Composable
+private fun RobloxBottomNavBar(
+    activeTab: MainTab,
+    pendingRequestsCount: Int,
+    onSelectTab: (MainTab) -> Unit,
+) {
+    val ext = LocalRuBloxColors.current
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp),
+            ) {
+                FIVE_TAB_DESTINATIONS.forEach { dest ->
+                    val selected = activeTab == dest.tab
+                    val tint = if (selected) MaterialTheme.colorScheme.primary else ext.textMuted
+                    val interactionSource = remember { MutableInteractionSource() }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(bounded = false, radius = 28.dp),
+                                onClick = { onSelectTab(dest.tab) },
+                            )
+                            .testTag(dest.testTag),
+                    ) {
+                        NavTabIcon(
+                            dest = dest,
+                            selected = selected,
+                            badgeCount = if (dest.tab == MainTab.FRIENDS) pendingRequestsCount else 0,
+                            tint = tint,
+                        )
+                        Text(
+                            text = stringResource(dest.labelRes),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = tint,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -344,6 +420,7 @@ private fun NavTabIcon(
     dest: NavDestination,
     selected: Boolean,
     badgeCount: Int,
+    tint: Color = Color.Unspecified,
 ) {
     val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
     if (badgeCount > 0) {
@@ -354,9 +431,19 @@ private fun NavTabIcon(
                 }
             },
         ) {
-            Icon(imageVector = icon, contentDescription = stringResource(dest.labelRes))
+            Icon(
+                imageVector = icon,
+                contentDescription = stringResource(dest.labelRes),
+                tint = tint,
+                modifier = Modifier.size(23.dp),
+            )
         }
     } else {
-        Icon(imageVector = icon, contentDescription = stringResource(dest.labelRes))
+        Icon(
+            imageVector = icon,
+            contentDescription = stringResource(dest.labelRes),
+            tint = tint,
+            modifier = Modifier.size(23.dp),
+        )
     }
 }

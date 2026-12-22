@@ -12,7 +12,9 @@ import com.example.data.model.Avatar3DLoadResult
 import com.example.data.model.AvatarAssetItem
 import com.example.data.model.AvatarBodyColors
 import com.example.data.model.AvatarEditorCategory
+import com.example.data.model.AvatarScales
 import com.example.data.model.AvatarType
+import com.example.data.model.CatalogItem
 import com.example.data.model.FriendshipStatus
 import com.example.data.model.RobloxGame
 import com.example.data.model.StoredSession
@@ -22,13 +24,18 @@ import com.example.data.network.RobloxNetworkModule
 import com.example.data.network.RobloxRepository
 import com.example.data.network.RobloxSocialRepository
 import com.example.data.security.SecureSessionStore
+import com.example.data.updater.GitHubUpdateRepository
+import com.example.data.updater.UpdateCheckResult
+import com.example.data.updater.UpdateInstallResult
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 class RuBloxViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -42,22 +49,46 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
     private val gamesRepo = RobloxRepository(apiService, sessionStore)
     private val socialRepo = RobloxSocialRepository(apiService, gamesRepo)
     private val avatarRepo = RobloxAvatarRepository(apiService, assetCache)
+    private val updateRepo = GitHubUpdateRepository(application)
 
     val imageLoader: ImageLoader = RobloxNetworkModule.createImageLoader(application)
 
+    @Volatile
     private var activeSession: StoredSession? = null
 
     private val _uiState = MutableStateFlow(
-        RuBloxUiState(discover = DiscoverState(history = searchHistoryStore.loadHistory()))
+        RuBloxUiState(
+            discover = DiscoverState(history = searchHistoryStore.loadHistory()),
+            updateState = UpdateUiState(repoSlug = updateRepo.getConfiguredRepo()),
+        )
     )
     val uiState: StateFlow<RuBloxUiState> = _uiState.asStateFlow()
 
     private var discoverSearchJob: Job? = null
     private var friendsSearchJob: Job? = null
     private var relatedJob: Job? = null
+    private var avatarCategoryJob: Job? = null
+    private var updateDownloadJob: Job? = null
 
     init {
+        RobloxNetworkModule.setCookieRotationListener { rotatedCookie ->
+            val current = activeSession ?: return@setCookieRotationListener
+            if (current.cookieValue == rotatedCookie) return@setCookieRotationListener
+            val updated = current.copy(cookieValue = rotatedCookie)
+            activeSession = updated
+            viewModelScope.launch {
+                runCatching { gamesRepo.persistSession(updated) }
+            }
+        }
         initializeApp()
+        if (updateRepo.getConfiguredRepo().isNotBlank()) {
+            checkForUpdates(manual = false)
+        }
+    }
+
+    override fun onCleared() {
+        RobloxNetworkModule.setCookieRotationListener(null)
+        super.onCleared()
     }
 
     private fun initializeApp() {
@@ -213,10 +244,11 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             gamesRepo.clearSavedSession()
             activeSession = null
-            _uiState.update {
+            _uiState.update { prev ->
                 RuBloxUiState(
                     route = AppRoute.AUTH_WELCOME,
                     discover = DiscoverState(history = searchHistoryStore.loadHistory()),
+                    updateState = prev.updateState,
                 )
             }
         }
@@ -427,14 +459,34 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         friendsSearchJob?.cancel()
         val q = _uiState.value.friends.searchQuery.trim()
         if (q.length < 2) return
-        friendsSearchJob = viewModelScope.launch { executeFriendsPeopleSearch(q) }
+        friendsSearchJob = viewModelScope.launch { executeFriendsPeopleSearch(q, cursor = null) }
     }
 
-    private suspend fun executeFriendsPeopleSearch(query: String) {
+    fun loadMoreFriendsSearch() {
+        val f = _uiState.value.friends
+        val q = f.searchQuery.trim()
+        val cursor = f.searchNextCursor ?: return
+        if (q.length < 2 || f.isSearchingPeople) return
+        friendsSearchJob?.cancel()
+        friendsSearchJob = viewModelScope.launch { executeFriendsPeopleSearch(q, cursor = cursor) }
+    }
+
+    private suspend fun executeFriendsPeopleSearch(query: String, cursor: String? = null) {
         _uiState.update { it.copy(friends = it.friends.copy(isSearchingPeople = true, actionFeedback = null)) }
-        when (val res = socialRepo.searchUsers(query)) {
-            is RepoResult.Success -> _uiState.update {
-                it.copy(friends = it.friends.copy(isSearchingPeople = false, searchResults = res.data.items, searchNextCursor = res.data.nextToken))
+        when (val res = socialRepo.searchUsers(query, cursor)) {
+            is RepoResult.Success -> _uiState.update { state ->
+                val merged = if (cursor != null) {
+                    (state.friends.searchResults + res.data.items).distinctBy { it.userId }
+                } else {
+                    res.data.items
+                }
+                state.copy(
+                    friends = state.friends.copy(
+                        isSearchingPeople = false,
+                        searchResults = merged,
+                        searchNextCursor = res.data.nextToken,
+                    )
+                )
             }
             is RepoResult.Error -> _uiState.update {
                 it.copy(friends = it.friends.copy(isSearchingPeople = false, actionFeedback = res.message))
@@ -580,7 +632,7 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 selectedGame = null,
-                viewedPlayer = ViewedPlayerState(isLoading = true, isLoading3D = true),
+                viewedPlayer = ViewedPlayerState(userId = userId, isLoading = true, isLoading3D = true),
             )
         }
         viewModelScope.launch {
@@ -592,9 +644,9 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
             when (res) {
                 is RepoResult.Success -> {
                     _uiState.update {
-                        it.copy(viewedPlayer = it.viewedPlayer?.copy(isLoading = false, profile = res.data))
+                        it.copy(viewedPlayer = it.viewedPlayer?.copy(userId = userId, isLoading = false, profile = res.data))
                     }
-                    // Load avatar config (R6/R15 + BrickColors) & attempt real OBJ 3D model
+                    // Load avatar config (R6/R15 + BrickColors + scales) & attempt real OBJ 3D model
                     val cfgRes = avatarRepo.fetchAvatarConfig(userId, activeSession?.cookieValue, isSelf = false)
                     if (cfgRes is RepoResult.Success) {
                         _uiState.update { it.copy(viewedPlayer = it.viewedPlayer?.copy(avatarConfig = cfgRes.data)) }
@@ -604,20 +656,32 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 is RepoResult.Error -> {
                     _uiState.update {
-                        it.copy(viewedPlayer = ViewedPlayerState(isLoading = false, error = res.message))
+                        it.copy(viewedPlayer = ViewedPlayerState(userId = userId, isLoading = false, error = res.message))
                     }
                 }
             }
         }
     }
 
+    fun retryViewedPlayerProfile() {
+        val targetId = _uiState.value.viewedPlayer?.let { it.profile?.userId ?: it.userId } ?: return
+        if (targetId > 0L) openPlayerProfile(targetId)
+    }
+
     private fun applyViewedPlayer3DResult(result: Avatar3DLoadResult) {
         when (result) {
             is Avatar3DLoadResult.Success -> {
+                val manifest = result.bundle.manifest
+                val centerX = (manifest.aabb.min.x + manifest.aabb.max.x) * 0.5f
+                val centerZ = (manifest.aabb.min.z + manifest.aabb.max.z) * 0.5f
                 val parsed = ObjMeshParser.parseObj(
-                    result.bundle.objContent,
-                    result.bundle.mtlContent,
-                    result.bundle.textureFiles,
+                    objContent = result.bundle.objContent,
+                    mtlContent = result.bundle.mtlContent,
+                    textureFiles = result.bundle.textureFiles,
+                    cameraPosX = manifest.camera.position.x,
+                    cameraPosZ = manifest.camera.position.z,
+                    aabbCenterX = centerX,
+                    aabbCenterZ = centerZ,
                 )
                 _uiState.update {
                     it.copy(
@@ -684,6 +748,7 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                                 originalConfig = cfg,
                                 draftType = cfg.avatarType,
                                 draftBodyColors = cfg.bodyColors,
+                                draftScales = cfg.scales.clamped(),
                                 draftWearingIds = cfg.wearingAssets.map { a -> a.id }.toSet(),
                                 wearingAssetsMap = cfg.wearingAssets.associateBy { a -> a.id },
                             )
@@ -707,10 +772,17 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(avatarEditor = it.avatarEditor.copy(isLoading3D = true)) }
             when (val objRes = avatarRepo.fetchAvatar3DBundle(userId, activeSession?.cookieValue)) {
                 is Avatar3DLoadResult.Success -> {
+                    val manifest = objRes.bundle.manifest
+                    val centerX = (manifest.aabb.min.x + manifest.aabb.max.x) * 0.5f
+                    val centerZ = (manifest.aabb.min.z + manifest.aabb.max.z) * 0.5f
                     val parsed = ObjMeshParser.parseObj(
-                        objRes.bundle.objContent,
-                        objRes.bundle.mtlContent,
-                        objRes.bundle.textureFiles,
+                        objContent = objRes.bundle.objContent,
+                        mtlContent = objRes.bundle.mtlContent,
+                        textureFiles = objRes.bundle.textureFiles,
+                        cameraPosX = manifest.camera.position.x,
+                        cameraPosZ = manifest.camera.position.z,
+                        aabbCenterX = centerX,
+                        aabbCenterZ = centerZ,
                     )
                     _uiState.update {
                         it.copy(
@@ -806,6 +878,38 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setAvatarSubMode(mode: AvatarEditorSubMode) {
+        _uiState.update { it.copy(avatarEditor = it.avatarEditor.copy(subMode = mode)) }
+    }
+
+    fun selectCatalogItemDetail(item: CatalogItem?) {
+        _uiState.update { it.copy(avatarEditor = it.avatarEditor.copy(selectedCatalogItem = item)) }
+    }
+
+    fun setDraftScale(updater: (AvatarScales) -> AvatarScales) {
+        _uiState.update { state ->
+            state.copy(
+                avatarEditor = state.avatarEditor.copy(
+                    draftScales = updater(state.avatarEditor.draftScales).clamped(),
+                    viewMode = AvatarViewMode.RIG_3D,
+                    saveFeedback = null,
+                )
+            )
+        }
+    }
+
+    fun resetDraftScales() {
+        _uiState.update { state ->
+            state.copy(
+                avatarEditor = state.avatarEditor.copy(
+                    draftScales = AvatarScales(),
+                    viewMode = AvatarViewMode.RIG_3D,
+                    saveFeedback = null,
+                )
+            )
+        }
+    }
+
     fun resetAvatarDraft() {
         _uiState.update { state ->
             val orig = state.avatarEditor.originalConfig
@@ -813,6 +917,7 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                 avatarEditor = state.avatarEditor.copy(
                     draftType = orig.avatarType,
                     draftBodyColors = orig.bodyColors,
+                    draftScales = orig.scales.clamped(),
                     draftWearingIds = orig.wearingAssets.map { it.id }.toSet(),
                     wearingAssetsMap = orig.wearingAssets.associateBy { it.id },
                     saveFeedback = null,
@@ -823,6 +928,7 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectAvatarCategory(category: AvatarEditorCategory) {
+        avatarCategoryJob?.cancel()
         _uiState.update {
             it.copy(
                 avatarEditor = it.avatarEditor.copy(
@@ -837,37 +943,34 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (category == AvatarEditorCategory.BODY) return
 
-        viewModelScope.launch {
+        avatarCategoryJob = viewModelScope.launch {
             val userId = _uiState.value.userProfile?.userId
             val cookie = activeSession?.cookieValue
-            if (userId != null) {
-                when (val invRes = avatarRepo.fetchOwnedInventoryByCategory(userId, category, cookie)) {
-                    is RepoResult.Success -> _uiState.update {
-                        it.copy(avatarEditor = it.avatarEditor.copy(ownedItems = invRes.data))
-                    }
-                    is RepoResult.Error -> _uiState.update {
-                        it.copy(avatarEditor = it.avatarEditor.copy(categoryNotice = invRes.message))
-                    }
+            val invDeferred = if (userId != null) {
+                async { avatarRepo.fetchOwnedInventoryByCategory(userId, category, cookie) }
+            } else null
+            val catDeferred = async { avatarRepo.searchCatalogItems(null, category) }
+
+            val invRes = invDeferred?.await()
+            val catRes = catDeferred.await()
+
+            _uiState.update { state ->
+                var ed = state.avatarEditor.copy(isLoadingCategory = false)
+                when (invRes) {
+                    is RepoResult.Success -> ed = ed.copy(ownedItems = invRes.data)
+                    is RepoResult.Error -> ed = ed.copy(categoryNotice = invRes.message)
+                    null -> Unit
                 }
-            }
-            when (val catRes = avatarRepo.searchCatalogItems(null, category)) {
-                is RepoResult.Success -> _uiState.update {
-                    it.copy(
-                        avatarEditor = it.avatarEditor.copy(
-                            isLoadingCategory = false,
-                            catalogItems = catRes.data.items,
-                            catalogNextCursor = catRes.data.nextToken,
-                        )
+                when (catRes) {
+                    is RepoResult.Success -> ed = ed.copy(
+                        catalogItems = catRes.data.items,
+                        catalogNextCursor = catRes.data.nextToken,
+                    )
+                    is RepoResult.Error -> ed = ed.copy(
+                        categoryNotice = ed.categoryNotice ?: catRes.message,
                     )
                 }
-                is RepoResult.Error -> _uiState.update {
-                    it.copy(
-                        avatarEditor = it.avatarEditor.copy(
-                            isLoadingCategory = false,
-                            categoryNotice = it.avatarEditor.categoryNotice ?: catRes.message,
-                        )
-                    )
-                }
+                state.copy(avatarEditor = ed)
             }
         }
     }
@@ -882,7 +985,16 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         val ed = _uiState.value.avatarEditor
         viewModelScope.launch {
             _uiState.update { it.copy(avatarEditor = it.avatarEditor.copy(isSaving = true, saveFeedback = null, saveError = false)) }
-            when (val res = avatarRepo.saveAvatarChanges(cookie, ed.draftType, ed.draftBodyColors, ed.draftWearingIds.toList())) {
+            when (
+                val res = avatarRepo.saveAvatarChanges(
+                    cookie = cookie,
+                    originalConfig = ed.originalConfig,
+                    targetType = ed.draftType,
+                    targetColors = ed.draftBodyColors,
+                    targetScales = ed.draftScales,
+                    wearingAssetIds = ed.draftWearingIds.toList(),
+                )
+            ) {
                 is RepoResult.Success -> {
                     _uiState.update {
                         it.copy(
@@ -901,6 +1013,190 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(avatarEditor = it.avatarEditor.copy(isSaving = false, saveFeedback = res.message, saveError = true))
                     }
                 }
+            }
+        }
+    }
+
+    // --- GitHub Releases Auto-Updater ---
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_uiState.value.updateState.isChecking) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateState = it.updateState.copy(
+                        isChecking = true,
+                        showDialog = if (manual) true else it.updateState.showDialog,
+                        statusMessage = if (manual) "Verificando releases…" else null,
+                        isError = false,
+                    )
+                )
+            }
+            when (val res = updateRepo.checkForUpdates()) {
+                is UpdateCheckResult.RepoNotConfigured -> _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            isChecking = false,
+                            availableUpdate = null,
+                            statusMessage = if (manual) "Configure o repositório GitHub (usuario/repositorio)." else null,
+                            isError = false,
+                        )
+                    )
+                }
+                is UpdateCheckResult.UpToDate -> _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            isChecking = false,
+                            availableUpdate = null,
+                            statusMessage = if (manual) "Você já está na versão mais recente (v${res.currentVersion})." else null,
+                            isError = false,
+                        )
+                    )
+                }
+                is UpdateCheckResult.UpdateAvailable -> {
+                    val dismissed = updateRepo.getDismissedVersion()
+                    val hideBanner = !manual && dismissed == res.update.versionTag
+                    _uiState.update {
+                        it.copy(
+                            updateState = it.updateState.copy(
+                                isChecking = false,
+                                availableUpdate = res.update,
+                                bannerDismissed = hideBanner,
+                                statusMessage = null,
+                                isError = false,
+                            )
+                        )
+                    }
+                }
+                is UpdateCheckResult.Error -> _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            isChecking = false,
+                            statusMessage = if (manual) res.message else null,
+                            isError = manual,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        _uiState.update { it.copy(updateState = it.updateState.copy(showDialog = true, isError = false)) }
+    }
+
+    fun closeUpdateDialog() {
+        if (_uiState.value.updateState.isDownloading) return
+        _uiState.update { it.copy(updateState = it.updateState.copy(showDialog = false)) }
+    }
+
+    fun dismissUpdateBanner() {
+        val tag = _uiState.value.updateState.availableUpdate?.versionTag
+        if (!tag.isNullOrBlank()) updateRepo.dismissVersion(tag)
+        _uiState.update { it.copy(updateState = it.updateState.copy(bannerDismissed = true)) }
+    }
+
+    fun saveUpdateRepoSlug(slug: String) {
+        val ok = updateRepo.setConfiguredRepo(slug)
+        if (!ok) {
+            _uiState.update {
+                it.copy(
+                    updateState = it.updateState.copy(
+                        statusMessage = "Formato inválido. Use usuario/repositorio.",
+                        isError = true,
+                    )
+                )
+            }
+            return
+        }
+        val clean = updateRepo.getConfiguredRepo()
+        _uiState.update {
+            it.copy(
+                updateState = it.updateState.copy(
+                    repoSlug = clean,
+                    availableUpdate = null,
+                    readyApkPath = null,
+                    sha256Verified = false,
+                    statusMessage = if (clean.isBlank()) "Repositório removido." else "Repositório salvo.",
+                    isError = false,
+                )
+            )
+        }
+        if (clean.isNotBlank()) checkForUpdates(manual = true)
+    }
+
+    fun startUpdateDownload() {
+        val update = _uiState.value.updateState.availableUpdate ?: return
+        if (_uiState.value.updateState.isDownloading) return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateState = it.updateState.copy(
+                        showDialog = true,
+                        isDownloading = true,
+                        downloadProgress = null,
+                        readyApkPath = null,
+                        sha256Verified = false,
+                        sha256Hex = null,
+                        statusMessage = "Baixando atualização…",
+                        isError = false,
+                    )
+                )
+            }
+            when (
+                val res = updateRepo.downloadAndVerifyUpdate(update) { progress ->
+                    _uiState.update {
+                        it.copy(updateState = it.updateState.copy(downloadProgress = progress))
+                    }
+                }
+            ) {
+                is UpdateInstallResult.ReadyToInstall -> _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            isDownloading = false,
+                            readyApkPath = res.apkFile.absolutePath,
+                            sha256Verified = res.sha256Verified,
+                            sha256Hex = res.sha256Hex,
+                            statusMessage = "Download concluído e verificado. Confirme para instalar.",
+                            isError = false,
+                        )
+                    )
+                }
+                is UpdateInstallResult.Error -> _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            isDownloading = false,
+                            downloadProgress = null,
+                            readyApkPath = null,
+                            statusMessage = res.message,
+                            isError = true,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun confirmInstallUpdate() {
+        val path = _uiState.value.updateState.readyApkPath ?: return
+        if (!_uiState.value.updateState.sha256Verified) {
+            _uiState.update {
+                it.copy(updateState = it.updateState.copy(statusMessage = "Verificação SHA-256 obrigatória antes de instalar.", isError = true))
+            }
+            return
+        }
+        val file = File(path)
+        if (!file.exists()) {
+            _uiState.update {
+                it.copy(updateState = it.updateState.copy(readyApkPath = null, statusMessage = "Arquivo não encontrado. Baixe novamente.", isError = true))
+            }
+            return
+        }
+        val launched = updateRepo.launchSystemInstaller(file)
+        if (!launched) {
+            _uiState.update {
+                it.copy(updateState = it.updateState.copy(statusMessage = "Não foi possível abrir o instalador do Android.", isError = true))
             }
         }
     }

@@ -6,7 +6,6 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -20,18 +19,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.R
 
 /**
- * Interactive Compose host for the real OpenGL ES 2.0 3D Avatar viewer.
- * Supports 1-finger drag to orbit 360°, pinch to zoom, double-tap to reset camera,
+ * Clean, Roblox-faithful OpenGL ES 2.0 3D Avatar viewport.
+ * Supports 1-finger drag orbit 360°, pinch zoom, double-tap reset,
  * and automatic GL resource cleanup on exit.
  */
 @SuppressLint("ClickableViewAccessibility")
@@ -39,12 +39,13 @@ import com.example.R
 fun Avatar3DViewport(
     model: ParsedAvatarModel,
     modifier: Modifier = Modifier,
+    stageBackground: Color? = null,
+    shape: Shape = RectangleShape,
     badgeText: String? = null,
-    showControlsHint: Boolean = true,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val bgColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val bgColor = stageBackground ?: MaterialTheme.colorScheme.surfaceContainerLow
 
     val renderer = remember {
         Avatar3DRenderer(bgColor.red, bgColor.green, bgColor.blue)
@@ -84,7 +85,6 @@ fun Avatar3DViewport(
                 object : GestureDetector.SimpleOnGestureListener() {
                     override fun onDoubleTap(e: MotionEvent): Boolean {
                         renderer.resetCamera()
-                        renderer.autoRotate = true
                         return true
                     }
                 },
@@ -98,15 +98,15 @@ fun Avatar3DViewport(
                     MotionEvent.ACTION_DOWN -> {
                         lastX = event.x
                         lastY = event.y
-                        renderer.autoRotate = false
+                        renderer.markUserInteracted()
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
                             val dx = event.x - lastX
                             val dy = event.y - lastY
-                            renderer.yawDegrees += dx * 0.45f
+                            renderer.yawDegrees += dx * 0.48f
                             renderer.pitchDegrees = (renderer.pitchDegrees + dy * 0.35f)
-                                .coerceIn(-40f, 50f)
+                                .coerceIn(-38f, 48f)
                             lastX = event.x
                             lastY = event.y
                         }
@@ -135,9 +135,8 @@ fun Avatar3DViewport(
 
     Box(
         modifier = modifier
-            .clip(MaterialTheme.shapes.large)
-            .background(bgColor)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+            .clip(shape)
+            .background(bgColor),
     ) {
         AndroidView(
             factory = { glView },
@@ -147,32 +146,15 @@ fun Avatar3DViewport(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(10.dp)
+                    .padding(12.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.45f))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = badgeText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-        if (showControlsHint) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.avatar_controls_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White,
                 )
             }
         }

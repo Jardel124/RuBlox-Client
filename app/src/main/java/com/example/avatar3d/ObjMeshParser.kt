@@ -1,5 +1,6 @@
 package com.example.avatar3d
 
+import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -9,7 +10,10 @@ data class MaterialDef(
     val diffuseR: Float = 0.85f,
     val diffuseG: Float = 0.85f,
     val diffuseB: Float = 0.85f,
+    val alpha: Float = 1.0f,
     val textureHash: String? = null,
+    val alphaMaskHash: String? = null,
+    val isProceduralFace: Boolean = false,
 )
 
 data class MeshGroup(
@@ -22,28 +26,48 @@ data class MeshGroup(
 data class ParsedAvatarModel(
     val groups: List<MeshGroup>,
     val textureFiles: Map<String, String> = emptyMap(),
-    val recommendedDistance: Float = 7.2f,
+    val recommendedDistance: Float = 7.8f,
+    val initialYawDegrees: Float = 18f,
+    val floorY: Float = -2.35f,
     val isRealObjMesh: Boolean = true,
 )
 
 /**
  * Parses real Roblox Wavefront OBJ + MTL files fetched from rbxcdn.com.
- * Handles missing mtllib headers, negative/1-based indices, quad/n-gon fan triangulation,
- * fallback face normals, and automatic origin-centering/scaling.
+ * Fixes from v0.0.1.2:
+ * - Preserves MTL opacity (`d` / `Tr`) and `map_d` alpha masks.
+ * - Matches texture hashes case-insensitively with or without extension.
+ * - Computes initial front-facing yaw from the manifest camera position relative to AABB center.
+ * - Sanitizes NaN/Inf positions and zero-length normals.
+ * - Places model feet cleanly at `floorY` for studio contact shadow grounding.
  */
 object ObjMeshParser {
 
     fun parseMtl(mtlContent: String): Map<String, MaterialDef> {
         val result = mutableMapOf<String, MaterialDef>()
         var currentName: String? = null
-        var r = 0.85f
-        var g = 0.85f
-        var b = 0.85f
+        var r = 1.0f
+        var g = 1.0f
+        var b = 1.0f
+        var alpha = 1.0f
+        var hasKd = false
         var texHash: String? = null
+        var alphaMaskHash: String? = null
 
         fun flush() {
             val name = currentName ?: return
-            result[name] = MaterialDef(name, r, g, b, texHash)
+            val finalR = if (hasKd || texHash == null) r else 1.0f
+            val finalG = if (hasKd || texHash == null) g else 1.0f
+            val finalB = if (hasKd || texHash == null) b else 1.0f
+            result[name] = MaterialDef(
+                name = name,
+                diffuseR = finalR.coerceIn(0f, 1f),
+                diffuseG = finalG.coerceIn(0f, 1f),
+                diffuseB = finalB.coerceIn(0f, 1f),
+                alpha = alpha.coerceIn(0f, 1f),
+                textureHash = texHash,
+                alphaMaskHash = alphaMaskHash,
+            )
         }
 
         mtlContent.lineSequence().forEach { raw ->
@@ -54,21 +78,40 @@ object ObjMeshParser {
                 "newmtl" -> {
                     flush()
                     currentName = parts.getOrNull(1) ?: "default"
-                    r = 0.85f; g = 0.85f; b = 0.85f; texHash = null
+                    r = 0.85f; g = 0.85f; b = 0.85f; alpha = 1.0f
+                    hasKd = false; texHash = null; alphaMaskHash = null
                 }
                 "Kd" -> {
                     if (parts.size >= 4) {
                         r = parts[1].toFloatOrNull() ?: r
                         g = parts[2].toFloatOrNull() ?: g
                         b = parts[3].toFloatOrNull() ?: b
+                        hasKd = true
                     }
                 }
-                "map_Kd", "map_d" -> {
+                "d" -> {
                     if (parts.size >= 2) {
-                        // Extract hash filename cleanly without directory prefix
-                        val rawTex = parts.last().substringAfterLast("/").substringAfterLast("\\")
-                        if (rawTex.isNotBlank() && parts[0] == "map_Kd") {
+                        alpha = (parts[1].toFloatOrNull() ?: 1f).coerceIn(0f, 1f)
+                    }
+                }
+                "Tr" -> {
+                    if (parts.size >= 2) {
+                        alpha = (1f - (parts[1].toFloatOrNull() ?: 0f)).coerceIn(0f, 1f)
+                    }
+                }
+                "map_Kd" -> {
+                    if (parts.size >= 2) {
+                        val rawTex = parts.last().substringAfterLast("/").substringAfterLast("\\").trim()
+                        if (rawTex.isNotBlank()) {
                             texHash = rawTex.substringBefore(".")
+                        }
+                    }
+                }
+                "map_d" -> {
+                    if (parts.size >= 2) {
+                        val rawTex = parts.last().substringAfterLast("/").substringAfterLast("\\").trim()
+                        if (rawTex.isNotBlank()) {
+                            alphaMaskHash = rawTex.substringBefore(".")
                         }
                     }
                 }
@@ -82,8 +125,19 @@ object ObjMeshParser {
         objContent: String,
         mtlContent: String,
         textureFiles: Map<String, String>,
+        cameraPosX: Float? = null,
+        cameraPosZ: Float? = null,
+        aabbCenterX: Float? = null,
+        aabbCenterZ: Float? = null,
     ): ParsedAvatarModel? {
         val materials = parseMtl(mtlContent)
+        val normalizedTexFiles = HashMap<String, String>(textureFiles.size * 2)
+        textureFiles.forEach { (k, v) ->
+            normalizedTexFiles[k] = v
+            normalizedTexFiles[k.lowercase()] = v
+            normalizedTexFiles[k.substringBefore(".").lowercase()] = v
+        }
+
         val positions = ArrayList<FloatArray>(4096)
         val uvs = ArrayList<FloatArray>(4096)
         val normals = ArrayList<FloatArray>(4096)
@@ -96,6 +150,11 @@ object ObjMeshParser {
             return if (idx < 0) size + idx else idx - 1
         }
 
+        fun safeFloat(raw: String?, fallback: Float = 0f): Float {
+            val v = raw?.toFloatOrNull() ?: return fallback
+            return if (v.isFinite()) v else fallback
+        }
+
         objContent.lineSequence().forEach { raw ->
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) return@forEach
@@ -104,9 +163,9 @@ object ObjMeshParser {
                 "v" -> if (parts.size >= 4) {
                     positions.add(
                         floatArrayOf(
-                            parts[1].toFloatOrNull() ?: 0f,
-                            parts[2].toFloatOrNull() ?: 0f,
-                            parts[3].toFloatOrNull() ?: 0f,
+                            safeFloat(parts[1]),
+                            safeFloat(parts[2]),
+                            safeFloat(parts[3]),
                         )
                     )
                 }
@@ -114,18 +173,19 @@ object ObjMeshParser {
                     // Flip V for OpenGL ES texture coordinates
                     uvs.add(
                         floatArrayOf(
-                            parts[1].toFloatOrNull() ?: 0f,
-                            1f - (parts[2].toFloatOrNull() ?: 0f),
+                            safeFloat(parts[1]),
+                            1f - safeFloat(parts[2]),
                         )
                     )
                 }
                 "vn" -> if (parts.size >= 4) {
+                    val nx = safeFloat(parts[1])
+                    val ny = safeFloat(parts[2], 1f)
+                    val nz = safeFloat(parts[3])
+                    val len = sqrt(nx * nx + ny * ny + nz * nz)
                     normals.add(
-                        floatArrayOf(
-                            parts[1].toFloatOrNull() ?: 0f,
-                            parts[2].toFloatOrNull() ?: 1f,
-                            parts[3].toFloatOrNull() ?: 0f,
-                        )
+                        if (len > 1e-5f) floatArrayOf(nx / len, ny / len, nz / len)
+                        else floatArrayOf(0f, 1f, 0f)
                     )
                 }
                 "usemtl" -> {
@@ -167,7 +227,7 @@ object ObjMeshParser {
 
         if (buckets.isEmpty() || positions.isEmpty()) return null
 
-        // Center around origin and normalize height to ~4.6 units
+        // Compute bounds and normalize cleanly so height ~4.8 units and feet rest at floorY = -2.4
         var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
         var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
         for (p in positions) {
@@ -178,10 +238,31 @@ object ObjMeshParser {
         val cy = (minY + maxY) * 0.5f
         val cz = (minZ + maxZ) * 0.5f
         val height = (maxY - minY).coerceAtLeast(0.01f)
-        val scale = 4.6f / height
+        val width = max(maxX - minX, maxZ - minZ).coerceAtLeast(0.01f)
+        val scale = 4.8f / height
+        val floorY = (minY - cy) * scale
 
-        val groups = buckets.mapNotNull { (matName, list) ->
-            if (list.isEmpty()) return@mapNotNull null
+        // Orient avatar to face the camera using Roblox manifest camera position when available
+        val initialYaw = if (cameraPosX != null && cameraPosZ != null) {
+            val dx = cameraPosX - (aabbCenterX ?: cx)
+            val dz = cameraPosZ - (aabbCenterZ ?: cz)
+            if (dx * dx + dz * dz > 1e-4f) {
+                val angleDeg = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                // Rotate model so manifest front direction faces +Z (our OpenGL camera)
+                -angleDeg + 14f
+            } else {
+                180f
+            }
+        } else {
+            // Roblox default avatar-3d OBJ faces -Z
+            168f
+        }
+
+        val recommendedDist = (max(8.2f, width * scale * 2.15f)).coerceIn(7.6f, 13.5f)
+        val textureFallbackList = textureFiles.values.toList()
+
+        val groups = buckets.entries.mapIndexedNotNull { idx, (matName, list) ->
+            if (list.isEmpty()) return@mapIndexedNotNull null
             val arr = FloatArray(list.size)
             var i = 0
             while (i < list.size) {
@@ -195,7 +276,29 @@ object ObjMeshParser {
                 arr[i + 7] = list[i + 7]
                 i += 8
             }
-            val matDef = materials[matName] ?: MaterialDef(matName)
+            val rawMat = materials[matName] ?: MaterialDef(matName)
+            val resolvedHash = rawMat.textureHash?.let { h ->
+                when {
+                    normalizedTexFiles.containsKey(h) -> h
+                    normalizedTexFiles.containsKey(h.lowercase()) -> h.lowercase()
+                    normalizedTexFiles.containsKey(h.substringBefore(".").lowercase()) -> h.substringBefore(".").lowercase()
+                    else -> null
+                }
+            } ?: if (rawMat.textureHash != null && textureFallbackList.size == 1) {
+                textureFiles.keys.firstOrNull()
+            } else if (idx < textureFiles.size && materials.isEmpty()) {
+                textureFiles.keys.elementAtOrNull(idx)
+            } else {
+                null
+            }
+
+            // When using a texture, keep Kd neutral white if it wasn't explicitly colored dark
+            val matDef = if (resolvedHash != null && rawMat.diffuseR == 0.85f && rawMat.diffuseG == 0.85f && rawMat.diffuseB == 0.85f) {
+                rawMat.copy(textureHash = resolvedHash, diffuseR = 1f, diffuseG = 1f, diffuseB = 1f)
+            } else {
+                rawMat.copy(textureHash = resolvedHash)
+            }
+
             MeshGroup(
                 materialName = matName,
                 material = matDef,
@@ -207,8 +310,10 @@ object ObjMeshParser {
         if (groups.isEmpty()) return null
         return ParsedAvatarModel(
             groups = groups,
-            textureFiles = textureFiles,
-            recommendedDistance = 8.4f,
+            textureFiles = normalizedTexFiles,
+            recommendedDistance = recommendedDist,
+            initialYawDegrees = initialYaw,
+            floorY = floorY,
             isRealObjMesh = true,
         )
     }

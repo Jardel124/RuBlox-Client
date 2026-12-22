@@ -71,6 +71,7 @@ class RobloxAvatarRepository(
     }
 
     private suspend fun mapAvatarConfig(dto: AvatarStateResponse): AvatarConfig {
+        val look = com.example.data.model.AvatarLook.fromDto(dto)
         val rawAssets = dto.assets.orEmpty().filter { it.id != null }
         val thumbMap = if (rawAssets.isEmpty()) {
             emptyMap()
@@ -81,39 +82,44 @@ class RobloxAvatarRepository(
                 .filter { it.targetId != null && !it.imageUrl.isNullOrBlank() }
                 .associate { it.targetId!! to it.imageUrl!! }
         }
-        val bc = dto.bodyColors
+        val mappedAssets = rawAssets.map { a ->
+            val id = a.id!!
+            val metaDto = a.meta
+            AvatarAssetItem(
+                id = id,
+                name = a.name?.takeIf { it.isNotBlank() } ?: "Item #$id",
+                assetTypeId = a.assetType?.id ?: 0,
+                assetTypeName = a.assetType?.name.orEmpty(),
+                thumbnailUrl = thumbMap[id],
+                isEquipped = true,
+                isOwned = true,
+                meta = metaDto?.let {
+                    com.example.data.model.AvatarAccessoryMeta(
+                        order = it.order ?: 0,
+                        puffiness = it.puffiness ?: 1f,
+                        position = Vec3Data(it.position?.x ?: 0f, it.position?.y ?: 0f, it.position?.z ?: 0f),
+                        rotation = Vec3Data(it.rotation?.x ?: 0f, it.rotation?.y ?: 0f, it.rotation?.z ?: 0f),
+                        scale = Vec3Data(it.scale?.x ?: 1f, it.scale?.y ?: 1f, it.scale?.z ?: 1f),
+                    )
+                },
+            )
+        }
         return AvatarConfig(
-            avatarType = AvatarType.fromString(dto.playerAvatarType),
-            bodyColors = AvatarBodyColors(
-                headColorId = bc?.headColorId ?: 24,
-                torsoColorId = bc?.torsoColorId ?: 23,
-                rightArmColorId = bc?.rightArmColorId ?: 24,
-                leftArmColorId = bc?.leftArmColorId ?: 24,
-                rightLegColorId = bc?.rightLegColorId ?: 119,
-                leftLegColorId = bc?.leftLegColorId ?: 119,
-            ),
-            wearingAssets = rawAssets.map { a ->
-                val id = a.id!!
-                AvatarAssetItem(
-                    id = id,
-                    name = a.name?.takeIf { it.isNotBlank() } ?: "Item #$id",
-                    assetTypeId = a.assetType?.id ?: 0,
-                    assetTypeName = a.assetType?.name.orEmpty(),
-                    thumbnailUrl = thumbMap[id],
-                    isEquipped = true,
-                    isOwned = true,
-                )
-            },
-            heightScale = dto.scales?.height ?: 1f,
-            widthScale = dto.scales?.width ?: 1f,
-            headScale = dto.scales?.head ?: 1f,
+            avatarType = look.rigType,
+            bodyColors = look.bodyColors,
+            bodyColorsRgb = look.bodyColorsRgb,
+            wearingAssets = mappedAssets,
+            scales = look.scales,
+            defaultShirtApplied = look.defaultShirtApplied,
+            defaultPantsApplied = look.defaultPantsApplied,
         )
     }
 
     /**
      * Fetches the real 3D Avatar OBJ + MTL + PNG textures from Roblox's official endpoint:
      *   GET https://thumbnails.roblox.com/v1/users/avatar-3d?userId={userId}
-     * Transparently reports AuthRestricted when Roblox requires authentication (post-March 2026 rule).
+     * Polls briefly when Roblox returns state=Pending.
+     * Transparently reports AuthRestricted when Roblox requires authentication.
      */
     suspend fun fetchAvatar3DBundle(
         userId: Long,
@@ -121,46 +127,57 @@ class RobloxAvatarRepository(
     ): Avatar3DLoadResult = withContext(Dispatchers.IO) {
         try {
             val cookieHeader = cookie?.let { ".ROBLOSECURITY=$it" }
-            val resp = api.getUserAvatar3D(userId = userId, cookieHeader = cookieHeader)
-            if (resp.code() == 401 || resp.code() == 403) {
-                return@withContext Avatar3DLoadResult.AuthRestricted(
-                    "O endpoint avatar-3d do Roblox exige autenticação válida nesta sessão. Exibindo rig 3D interativo com as cores reais do avatar."
-                )
-            }
-            if (!resp.isSuccessful) {
-                return@withContext Avatar3DLoadResult.Unavailable(
-                    "Endpoint avatar-3d indisponível no momento (HTTP ${resp.code()})."
-                )
+            var payload = api.getUserAvatar3D(userId = userId, cookieHeader = cookieHeader).let { resp ->
+                if (resp.code() == 401 || resp.code() == 403) {
+                    return@withContext Avatar3DLoadResult.AuthRestricted(
+                        "Avatar 3D externo requer sessão válida no Roblox. Exibindo rig 3D real com cores, escalas e itens."
+                    )
+                }
+                if (!resp.isSuccessful) {
+                    return@withContext Avatar3DLoadResult.Unavailable(
+                        "Modelo 3D externo indisponível (HTTP ${resp.code()})."
+                    )
+                }
+                resp.body()
             }
 
-            val payload = resp.body()
+            // Poll up to 3 times if Roblox is still rendering the avatar-3d manifest
+            var attempts = 0
+            while (payload?.state.equals("Pending", ignoreCase = true) && attempts < 3) {
+                attempts++
+                kotlinx.coroutines.delay(900L * attempts)
+                val pollResp = api.getUserAvatar3D(userId = userId, cookieHeader = cookieHeader)
+                if (!pollResp.isSuccessful) break
+                payload = pollResp.body()
+            }
+
             val state = payload?.state.orEmpty()
             val manifestUrl = payload?.imageUrl
 
             if (state.equals("Pending", ignoreCase = true)) {
                 return@withContext Avatar3DLoadResult.Unavailable(
-                    "O Roblox ainda está gerando o modelo 3D deste avatar. Toque em atualizar em alguns segundos."
+                    "O Roblox ainda está gerando o modelo 3D. Toque em atualizar em alguns segundos."
                 )
             }
             if (!state.equals("Completed", ignoreCase = true) || manifestUrl.isNullOrBlank()) {
                 return@withContext Avatar3DLoadResult.Unavailable(
-                    "O Roblox não retornou modelo 3D completo (estado: ${state.ifBlank { "desconhecido" }})."
+                    "Modelo 3D completo ainda não disponível (${state.ifBlank { "indisponível" }})."
                 )
             }
 
             val manifestJson = assetCache.fetchTextByUrl(manifestUrl)
                 ?: return@withContext Avatar3DLoadResult.Unavailable(
-                    "Não foi possível baixar o manifesto 3D em rbxcdn.com."
+                    "Falha ao baixar manifesto 3D em rbxcdn.com."
                 )
             val dto = manifestAdapter.fromJson(manifestJson)
                 ?: return@withContext Avatar3DLoadResult.Unavailable("Manifesto 3D inválido.")
             val objHash = dto.obj.orEmpty()
             val mtlHash = dto.mtl.orEmpty()
             if (objHash.isBlank()) {
-                return@withContext Avatar3DLoadResult.Unavailable("Hash OBJ ausente no manifesto 3D.")
+                return@withContext Avatar3DLoadResult.Unavailable("Malha OBJ ausente no manifesto 3D.")
             }
 
-            val texHashes = dto.textures.orEmpty().distinct().take(12)
+            val texHashes = dto.textures.orEmpty().distinct().take(16)
             val bundle = coroutineScope {
                 val objDef = async { assetCache.fetchTextByHash(objHash) }
                 val mtlDef = async { if (mtlHash.isNotBlank()) assetCache.fetchTextByHash(mtlHash) else "" }
@@ -221,9 +238,9 @@ class RobloxAvatarRepository(
                 Avatar3DLoadResult.Success(bundle)
             }
         } catch (_: IOException) {
-            Avatar3DLoadResult.Unavailable("Sem conexão para baixar o modelo 3D real do avatar.")
+            Avatar3DLoadResult.Unavailable("Sem conexão para baixar o modelo 3D.")
         } catch (_: Exception) {
-            Avatar3DLoadResult.Unavailable("Não foi possível processar os assets 3D retornados.")
+            Avatar3DLoadResult.Unavailable("Erro ao processar o modelo 3D recebido.")
         }
     }
 
@@ -324,47 +341,76 @@ class RobloxAvatarRepository(
     }
 
     /**
-     * Saves avatar changes (rig type, body colors, equipped asset IDs) to Roblox using CSRF-protected endpoints.
+     * Saves only changed avatar properties (rig type, body colors, scales, equipped assets)
+     * to Roblox using CSRF-protected endpoints. Prevents unnecessary 429 rate-limit errors.
      * Never simulates success if Roblox rejects any operation.
      */
     suspend fun saveAvatarChanges(
         cookie: String,
+        originalConfig: AvatarConfig,
         targetType: AvatarType,
         targetColors: AvatarBodyColors,
+        targetScales: com.example.data.model.AvatarScales,
         wearingAssetIds: List<Long>,
     ): RepoResult<Unit> = withContext(Dispatchers.IO) {
         try {
             val cookieHeader = ".ROBLOSECURITY=$cookie"
 
-            val typeResp = api.setPlayerAvatarType(
-                cookieHeader = cookieHeader,
-                body = SetAvatarTypeRequest(targetType.name),
-            )
-            if (!typeResp.isSuccessful) {
-                return@withContext mapMutationError("alterar R6/R15", typeResp.code())
+            if (targetType != originalConfig.avatarType) {
+                val typeResp = api.setPlayerAvatarType(
+                    cookieHeader = cookieHeader,
+                    body = SetAvatarTypeRequest(targetType.name),
+                )
+                if (!typeResp.isSuccessful) {
+                    return@withContext mapMutationError("alterar R6/R15", typeResp.code())
+                }
             }
 
-            val colorsResp = api.setBodyColors(
-                cookieHeader = cookieHeader,
-                body = SetBodyColorsRequest(
-                    headColorId = targetColors.headColorId,
-                    torsoColorId = targetColors.torsoColorId,
-                    rightArmColorId = targetColors.rightArmColorId,
-                    leftArmColorId = targetColors.leftArmColorId,
-                    rightLegColorId = targetColors.rightLegColorId,
-                    leftLegColorId = targetColors.leftLegColorId,
-                ),
-            )
-            if (!colorsResp.isSuccessful) {
-                return@withContext mapMutationError("salvar cores do corpo", colorsResp.code())
+            if (targetColors != originalConfig.bodyColors) {
+                val colorsResp = api.setBodyColors(
+                    cookieHeader = cookieHeader,
+                    body = SetBodyColorsRequest(
+                        headColorId = targetColors.headColorId,
+                        torsoColorId = targetColors.torsoColorId,
+                        rightArmColorId = targetColors.rightArmColorId,
+                        leftArmColorId = targetColors.leftArmColorId,
+                        rightLegColorId = targetColors.rightLegColorId,
+                        leftLegColorId = targetColors.leftLegColorId,
+                    ),
+                )
+                if (!colorsResp.isSuccessful) {
+                    return@withContext mapMutationError("salvar cores do corpo", colorsResp.code())
+                }
             }
 
-            val assetsResp = api.setWearingAssets(
-                cookieHeader = cookieHeader,
-                body = SetWearingAssetsRequest(wearingAssetIds.distinct()),
-            )
-            if (!assetsResp.isSuccessful) {
-                return@withContext mapMutationError("salvar itens equipados", assetsResp.code())
+            val clampedScales = targetScales.clamped()
+            if (clampedScales != originalConfig.scales.clamped()) {
+                val scalesResp = api.setAvatarScales(
+                    cookieHeader = cookieHeader,
+                    body = com.example.data.model.SetScalesRequest(
+                        height = clampedScales.height,
+                        width = clampedScales.width,
+                        head = clampedScales.head,
+                        depth = clampedScales.depth,
+                        proportion = clampedScales.proportion,
+                        bodyType = clampedScales.bodyType,
+                    ),
+                )
+                if (!scalesResp.isSuccessful) {
+                    return@withContext mapMutationError("salvar escalas do corpo", scalesResp.code())
+                }
+            }
+
+            val originalIds = originalConfig.wearingAssets.map { it.id }.toSet()
+            val targetIds = wearingAssetIds.distinct()
+            if (targetIds.toSet() != originalIds) {
+                val assetsResp = api.setWearingAssets(
+                    cookieHeader = cookieHeader,
+                    body = SetWearingAssetsRequest(targetIds),
+                )
+                if (!assetsResp.isSuccessful) {
+                    return@withContext mapMutationError("salvar itens equipados", assetsResp.code())
+                }
             }
 
             RepoResult.Success(Unit)

@@ -319,7 +319,10 @@ data class AvatarStateResponse(
     val scales: AvatarScalesDto? = null,
     val playerAvatarType: String? = null,
     val bodyColors: AvatarBodyColorsDto? = null,
+    val bodyColorsModel: AvatarBodyColorsModelDto? = null,
     val assets: List<AvatarAssetDto>? = null,
+    val defaultShirtApplied: Boolean? = null,
+    val defaultPantsApplied: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -343,10 +346,38 @@ data class AvatarBodyColorsDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class AvatarBodyColorsModelDto(
+    val headColor: String? = null,
+    val torsoColor: String? = null,
+    val rightArmColor: String? = null,
+    val leftArmColor: String? = null,
+    val rightLegColor: String? = null,
+    val leftLegColor: String? = null,
+    val headColorId: Int? = null,
+    val torsoColorId: Int? = null,
+    val rightArmColorId: Int? = null,
+    val leftArmColorId: Int? = null,
+    val rightLegColorId: Int? = null,
+    val leftLegColorId: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
 data class AvatarAssetDto(
     val id: Long? = null,
     val name: String? = null,
     val assetType: AvatarAssetTypeDto? = null,
+    val currentVersionId: Long? = null,
+    val meta: AvatarAssetMetaDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AvatarAssetMetaDto(
+    val order: Int? = null,
+    val puffiness: Float? = null,
+    val version: Int? = null,
+    val position: Vec3Dto? = null,
+    val rotation: Vec3Dto? = null,
+    val scale: Vec3Dto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -373,6 +404,16 @@ data class SetBodyColorsRequest(
 @JsonClass(generateAdapter = true)
 data class SetAvatarTypeRequest(
     val playerAvatarType: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class SetScalesRequest(
+    val height: Float,
+    val width: Float,
+    val head: Float,
+    val depth: Float,
+    val proportion: Float,
+    val bodyType: Float,
 )
 
 @JsonClass(generateAdapter = true)

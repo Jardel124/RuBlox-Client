@@ -272,6 +272,12 @@ interface RobloxApiService {
         @Body body: SetAvatarTypeRequest,
     ): Response<SimpleSuccessResponse>
 
+    @POST("https://avatar.roblox.com/v1/avatar/set-scales")
+    suspend fun setAvatarScales(
+        @Header("Cookie") cookieHeader: String,
+        @Body body: com.example.data.model.SetScalesRequest,
+    ): Response<SimpleSuccessResponse>
+
     // --- Catalog & Inventory ---
 
     @GET("https://catalog.roblox.com/v1/search/items/details")
