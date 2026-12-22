@@ -19,8 +19,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build packages
+        run: sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0" "ndk;27.2.12479018"
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Build Rust Android renderer
+        working-directory: app/rust_renderer_beta
+        run: ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018" cargo ndk -t arm64-v8a -t armeabi-v7a -o ../src/main/jniLibs build --release
+
+      - name: Verify Android native libraries
+        shell: bash
+        run: |
+          test -f app/src/main/jniLibs/arm64-v8a/librublox_renderer.so
+          test -f app/src/main/jniLibs/armeabi-v7a/librublox_renderer.so
+          file app/src/main/jniLibs/*/librublox_renderer.so
 
       - name: Test Rust renderer
         working-directory: app/rust_renderer_beta
