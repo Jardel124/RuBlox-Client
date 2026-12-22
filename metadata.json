@@ -1,0 +1,6 @@
+{
+  "name": "RuBlox",
+  "description": "Cliente independente do Roblox com autenticação segura, catálogo de experiências reais e perfil público.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

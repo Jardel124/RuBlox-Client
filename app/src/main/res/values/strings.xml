@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RuBlox</string>
+    <string name="app_version_label">v0.0.1.2</string>
+    <string name="app_subtitle">Cliente independente do Roblox</string>
+
+    <!-- Auth Welcome -->
+    <string name="cd_rublox_logo">Logo oficial do RuBlox</string>
+    <string name="auth_welcome_tagline">Experiências reais do Roblox, social, avatar 3D e sessão protegida localmente.</string>
+    <string name="btn_login_cookies">LOGIN COM COOKIES</string>
+    <string name="btn_login_roblox">LOGIN COM ROBLOX</string>
+    <string name="btn_browse_public">Explorar catálogo público sem login</string>
+    <string name="auth_privacy_note">Sem servidor próprio • Sem coleta de dados</string>
+
+    <!-- Cookie Login -->
+    <string name="cookie_login_title">Login com Cookies</string>
+    <string name="cookie_login_subtitle">Autenticação direta por sessão</string>
+    <string name="cookie_limitation_title">Limitação oficial da plataforma</string>
+    <string name="cookie_limitation_body">O Roblox não oferece uma API pública oficial para importar cookies de sessão de consumidor. Se você optar por colar seu próprio cookie .ROBLOSECURITY, o RuBlox o enviará exclusivamente via HTTPS para domínios *.roblox.com, armazenando-o criptografado com o Android Keystore — nunca em texto puro, nunca em logs e nunca para terceiros.</string>
+    <string name="cookie_input_label">Cookie de sessão (.ROBLOSECURITY)</string>
+    <string name="cookie_input_placeholder">Cole seu token de sessão aqui...</string>
+    <string name="btn_authenticate">Autenticar</string>
+    <string name="btn_back">Voltar</string>
+    <string name="cd_toggle_cookie_visibility">Mostrar ou ocultar cookie</string>
+    <string name="cookie_authenticating">Validando sessão diretamente no Roblox…</string>
+    <string name="cookie_error_empty">Informe um cookie de sessão válido antes de continuar.</string>
+    <string name="cookie_security_bullet_1">Zero extração de outros apps ou navegadores</string>
+    <string name="cookie_security_bullet_2">Criptografia local AES-256-GCM (Android Keystore)</string>
+    <string name="cookie_security_bullet_3">Sem registro de credenciais em logs</string>
+
+    <!-- WebView Login -->
+    <string name="webview_login_title">Login com Roblox</string>
+    <string name="webview_security_banner">Navegador oficial isolado — senhas, 2FA e CAPTCHA não são interceptados.</string>
+    <string name="btn_verify_session">Verificar sessão</string>
+    <string name="cd_reload_page">Recarregar página</string>
+    <string name="webview_verifying">Verificando sessão autorizada…</string>
+    <string name="webview_blocked_nav">Navegação externa bloqueada por segurança. Apenas domínios oficiais do Roblox são permitidos.</string>
+
+    <!-- 5-Tab Bottom Navigation -->
+    <string name="nav_home">Início</string>
+    <string name="nav_discover">Descobrir</string>
+    <string name="nav_avatar">Avatar</string>
+    <string name="nav_friends">Amigos</string>
+    <string name="nav_profile">Perfil</string>
+
+    <!-- Home -->
+    <string name="home_greeting_prefix">Olá,</string>
+    <string name="home_greeting_guest">Bem-vindo ao RuBlox</string>
+    <string name="home_connections_strip">Amigos</string>
+    <string name="section_continue">Continuar jogando</string>
+    <string name="section_featured">Em Destaque</string>
+    <string name="section_popular">Populares</string>
+    <string name="section_most_played">Mais Jogados</string>
+    <string name="section_recommendations">Recomendados para você</string>
+    <string name="section_sponsored">Patrocinados</string>
+    <string name="btn_retry">Tentar novamente</string>
+    <string name="btn_load_more">Carregar mais</string>
+    <string name="btn_open_experience">Abrir experiência</string>
+    <string name="btn_open_in_roblox">Abrir no Roblox</string>
+    <string name="catalog_loading">Carregando experiências reais do Roblox…</string>
+    <string name="cd_refresh_catalog">Atualizar catálogo</string>
+    <string name="guest_banner_text">Navegando no catálogo público</string>
+    <string name="guest_banner_action">Entrar</string>
+
+    <!-- Discover / Search -->
+    <string name="search_placeholder">Pesquisar experiências, pessoas ou itens…</string>
+    <string name="discover_tab_experiences">Experiências</string>
+    <string name="discover_tab_people">Pessoas</string>
+    <string name="discover_tab_avatar_items">Itens de Avatar</string>
+    <string name="search_history_title">Pesquisas recentes</string>
+    <string name="search_clear_history">Limpar</string>
+    <string name="search_hint_title">Explore o Roblox</string>
+    <string name="search_hint_body">Pesquise experiências reais, jogadores públicos e itens do catálogo.</string>
+    <string name="search_empty_title">Nenhum resultado encontrado</string>
+    <string name="search_empty_body">Tente outro termo ou mude a categoria.</string>
+    <string name="cd_clear_search">Limpar pesquisa</string>
+
+    <!-- Game Details -->
+    <string name="detail_playing">Jogando</string>
+    <string name="detail_visits">Visitas</string>
+    <string name="detail_favorites">Favoritos</string>
+    <string name="detail_rating">Avaliação</string>
+    <string name="detail_by_creator">Por</string>
+    <string name="detail_description_title">Sobre a experiência</string>
+    <string name="detail_no_description">Sem descrição disponível.</string>
+    <string name="detail_recommendations_title">Experiências recomendadas</string>
+    <string name="detail_launch_error">Não foi possível abrir o Roblox ou o navegador neste dispositivo.</string>
+
+    <!-- Friends / Social -->
+    <string name="friends_title">Amigos</string>
+    <string name="friends_tab_all">Amigos</string>
+    <string name="friends_tab_requests">Solicitações</string>
+    <string name="friends_tab_search">Buscar</string>
+    <string name="friends_online_title">Online agora</string>
+    <string name="friends_search_placeholder">Buscar jogadores pelo nome…</string>
+    <string name="friends_empty_title">Nenhum amigo encontrado</string>
+    <string name="friends_empty_body">Adicione jogadores pela busca para acompanhar quem está online.</string>
+    <string name="friends_requests_empty">Nenhuma solicitação de amizade pendente.</string>
+    <string name="friends_auth_required">Faça login na sua conta Roblox para ver sua lista de amigos, presença online e solicitações.</string>
+    <string name="btn_add_friend">Adicionar</string>
+    <string name="btn_accept_friend">Aceitar</string>
+    <string name="btn_decline_friend">Recusar</string>
+    <string name="btn_cancel_request">Cancelar envio</string>
+    <string name="btn_remove_friend">Remover amigo</string>
+    <string name="status_online">Online</string>
+    <string name="status_in_game">Em jogo</string>
+    <string name="status_in_studio">No Studio</string>
+    <string name="status_offline">Offline</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Perfil</string>
+    <string name="profile_user_id">User ID</string>
+    <string name="profile_friends">Amigos</string>
+    <string name="profile_followers">Seguidores</string>
+    <string name="profile_following">Seguindo</string>
+    <string name="profile_created_at">Conta criada em</string>
+    <string name="profile_bio_title">Sobre</string>
+    <string name="profile_no_bio">Nenhuma descrição pública definida.</string>
+    <string name="profile_experiences_title">Experiências públicas</string>
+    <string name="profile_no_experiences">Nenhuma experiência pública publicada.</string>
+    <string name="profile_session_security">Sessão protegida localmente</string>
+    <string name="profile_session_method_web">Via navegador oficial Roblox</string>
+    <string name="profile_session_method_cookie">Via cookie validado (Keystore AES-256)</string>
+    <string name="btn_logout">Sair da conta</string>
+    <string name="logout_confirm_title">Encerrar sessão?</string>
+    <string name="logout_confirm_body">A sessão criptografada local e os cookies do navegador integrado serão removidos imediatamente.</string>
+    <string name="btn_cancel">Cancelar</string>
+    <string name="btn_confirm_logout">Sair</string>
+    <string name="profile_guest_title">Você não está autenticado</string>
+    <string name="profile_guest_body">Entre com sua conta Roblox ou use o menu de cookies para carregar seu avatar 3D, lista de amigos e editar seu avatar.</string>
+    <string name="profile_about_title">Sobre o RuBlox</string>
+    <string name="profile_about_body">Cliente independente v0.0.1.2. Não é um aplicativo oficial do Roblox. Sem servidor próprio e sem coleta de credenciais.</string>
+
+    <!-- Avatar 3D & Editor -->
+    <string name="avatar_title">Avatar</string>
+    <string name="avatar_mode_3d_obj">3D Real (OBJ/MTL)</string>
+    <string name="avatar_mode_3d_rig">Rig 3D (R6/R15)</string>
+    <string name="avatar_mode_2d">Render 2D</string>
+    <string name="avatar_save_btn">Salvar</string>
+    <string name="avatar_saving">Salvando…</string>
+    <string name="avatar_reset_btn">Desfazer</string>
+    <string name="avatar_unsaved_changes">Alterações não salvas</string>
+    <string name="avatar_guest_notice">Entre na sua conta Roblox para editar e salvar seu avatar 3D real. Você também pode pesquisar itens públicos no catálogo abaixo.</string>
+    <string name="avatar_controls_hint">Arraste para rotacionar • Pinça para zoom • Toque duplo para centralizar</string>
+    <string name="avatar_cat_characters">Personagens</string>
+    <string name="avatar_cat_head">Cabeça</string>
+    <string name="avatar_cat_face">Rosto</string>
+    <string name="avatar_cat_hair">Cabelo</string>
+    <string name="avatar_cat_hats">Chapéus</string>
+    <string name="avatar_cat_accessories">Acessórios</string>
+    <string name="avatar_cat_classic">Clássicas</string>
+    <string name="avatar_cat_layered">Roupas 3D</string>
+    <string name="avatar_cat_shirts">Camisas</string>
+    <string name="avatar_cat_pants">Calças</string>
+    <string name="avatar_cat_animations">Animações</string>
+    <string name="avatar_cat_body">Corpo</string>
+    <string name="avatar_equipped_badge">Equipado</string>
+    <string name="avatar_try_badge">Testar</string>
+</resources>

@@ -1,0 +1,153 @@
+package com.example.ui.viewmodel
+
+import com.example.avatar3d.ParsedAvatarModel
+import com.example.data.model.AvatarAssetItem
+import com.example.data.model.AvatarBodyColors
+import com.example.data.model.AvatarConfig
+import com.example.data.model.AvatarEditorCategory
+import com.example.data.model.AvatarType
+import com.example.data.model.CatalogItem
+import com.example.data.model.FriendRequestItem
+import com.example.data.model.HomeCatalog
+import com.example.data.model.RobloxGame
+import com.example.data.model.RobloxPlayerSummary
+import com.example.data.model.RobloxUserProfile
+
+enum class AppRoute {
+    SPLASH,
+    AUTH_WELCOME,
+    COOKIE_LOGIN,
+    ROBLOX_WEB_LOGIN,
+    MAIN,
+}
+
+enum class MainTab {
+    HOME,
+    DISCOVER,
+    AVATAR,
+    FRIENDS,
+    PROFILE,
+}
+
+enum class DiscoverCategory {
+    EXPERIENCES,
+    PEOPLE,
+    AVATAR_ITEMS,
+}
+
+enum class FriendsSubTab {
+    FRIENDS,
+    REQUESTS,
+    SEARCH,
+}
+
+enum class AvatarViewMode {
+    REAL_OBJ_3D,
+    RIG_3D,
+    RENDER_2D,
+}
+
+sealed interface CatalogUiState {
+    data object Loading : CatalogUiState
+    data class Success(val catalog: HomeCatalog) : CatalogUiState
+    data class Error(val message: String) : CatalogUiState
+}
+
+sealed interface AuthFeedbackState {
+    data object Idle : AuthFeedbackState
+    data object Loading : AuthFeedbackState
+    data class Success(val message: String) : AuthFeedbackState
+    data class Error(val message: String) : AuthFeedbackState
+}
+
+data class DiscoverState(
+    val category: DiscoverCategory = DiscoverCategory.EXPERIENCES,
+    val query: String = "",
+    val history: List<String> = emptyList(),
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val error: String? = null,
+    val experiences: List<RobloxGame> = emptyList(),
+    val experiencesNextToken: String? = null,
+    val people: List<RobloxPlayerSummary> = emptyList(),
+    val peopleNextCursor: String? = null,
+    val avatarItems: List<CatalogItem> = emptyList(),
+    val avatarItemsNextCursor: String? = null,
+    val selectedAvatarCategory: AvatarEditorCategory? = null,
+)
+
+data class FriendsState(
+    val activeSubTab: FriendsSubTab = FriendsSubTab.FRIENDS,
+    val isLoadingFriends: Boolean = false,
+    val friendsError: String? = null,
+    val friends: List<RobloxPlayerSummary> = emptyList(),
+    val isLoadingRequests: Boolean = false,
+    val requestsError: String? = null,
+    val requests: List<FriendRequestItem> = emptyList(),
+    val searchQuery: String = "",
+    val isSearchingPeople: Boolean = false,
+    val searchResults: List<RobloxPlayerSummary> = emptyList(),
+    val searchNextCursor: String? = null,
+    val actionFeedback: String? = null,
+)
+
+data class AvatarEditorState(
+    val isLoadingConfig: Boolean = false,
+    val isLoading3D: Boolean = false,
+    val viewMode: AvatarViewMode = AvatarViewMode.RIG_3D,
+    val real3DModel: ParsedAvatarModel? = null,
+    val avatar3DNotice: String? = null,
+    val originalConfig: AvatarConfig = AvatarConfig(),
+    val draftType: AvatarType = AvatarType.R15,
+    val draftBodyColors: AvatarBodyColors = AvatarBodyColors(),
+    val draftWearingIds: Set<Long> = emptySet(),
+    val wearingAssetsMap: Map<Long, AvatarAssetItem> = emptyMap(),
+    val selectedCategory: AvatarEditorCategory = AvatarEditorCategory.HATS,
+    val isLoadingCategory: Boolean = false,
+    val ownedItems: List<AvatarAssetItem> = emptyList(),
+    val catalogItems: List<CatalogItem> = emptyList(),
+    val catalogNextCursor: String? = null,
+    val categoryNotice: String? = null,
+    val isSaving: Boolean = false,
+    val saveFeedback: String? = null,
+    val saveError: Boolean = false,
+) {
+    val hasUnsavedChanges: Boolean
+        get() = draftType != originalConfig.avatarType ||
+            draftBodyColors != originalConfig.bodyColors ||
+            draftWearingIds != originalConfig.wearingAssets.map { it.id }.toSet()
+}
+
+data class ViewedPlayerState(
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val profile: RobloxUserProfile? = null,
+    val avatarConfig: AvatarConfig? = null,
+    val real3DModel: ParsedAvatarModel? = null,
+    val avatar3DNotice: String? = null,
+    val isLoading3D: Boolean = false,
+    val isPerformingAction: Boolean = false,
+    val actionFeedback: String? = null,
+)
+
+data class RuBloxUiState(
+    val route: AppRoute = AppRoute.SPLASH,
+    val activeTab: MainTab = MainTab.HOME,
+    val userProfile: RobloxUserProfile? = null,
+    val isGuestMode: Boolean = false,
+    val catalogState: CatalogUiState = CatalogUiState.Loading,
+    val isRefreshingCatalog: Boolean = false,
+    val discover: DiscoverState = DiscoverState(),
+    val friends: FriendsState = FriendsState(),
+    val avatarEditor: AvatarEditorState = AvatarEditorState(),
+    val selfAvatar3DModel: ParsedAvatarModel? = null,
+    val selfAvatar3DNotice: String? = null,
+    val viewedPlayer: ViewedPlayerState? = null,
+    val cookieAuthFeedback: AuthFeedbackState = AuthFeedbackState.Idle,
+    val webAuthFeedback: AuthFeedbackState = AuthFeedbackState.Idle,
+    val selectedGame: RobloxGame? = null,
+    val relatedRecommendations: List<RobloxGame> = emptyList(),
+    val isLoadingRelated: Boolean = false,
+    val isRefreshingProfile: Boolean = false,
+    val profileMessage: String? = null,
+)
