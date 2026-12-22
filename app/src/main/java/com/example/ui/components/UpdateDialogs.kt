@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.RobloxUserProfile
 import com.example.ui.theme.LocalRuBloxColors
 import com.example.ui.viewmodel.UpdateUiState
 import java.util.Locale
@@ -415,3 +416,94 @@ private fun formatMb(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)
     return String.format(Locale.US, "%.1f MB", mb)
 }
+
+@Composable
+fun SettingsDialog(
+    userProfile: RobloxUserProfile?,
+    onLogout: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ext = LocalRuBloxColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = "Configurações",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (userProfile != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Conta Conectada",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.textMuted,
+                        )
+                        Text(
+                            text = "${userProfile.displayName} (@${userProfile.username})",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "ID: ${userProfile.userId}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.textMuted,
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Sobre o RuBlox",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.textMuted,
+                    )
+                    Text(
+                        text = "RuBlox Engine v1.0.4 (Roblox Mobile Core & Rust Bridge)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                if (userProfile != null) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onLogout()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_logout_btn"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_logout),
+                            color = MaterialTheme.colorScheme.onError,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("settings_close_btn"),
+            ) {
+                Text(stringResource(R.string.btn_close))
+            }
+        },
+    )
+}
+

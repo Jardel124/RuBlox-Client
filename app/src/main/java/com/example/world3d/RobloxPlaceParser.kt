@@ -48,6 +48,129 @@ object RobloxPlaceParser {
 
     private const val MAX_PARSED_PARTS = 180
 
+    fun parsePlaceBytes(
+        title: String,
+        placeId: Long,
+        bytes: ByteArray,
+    ): WorldSceneData? {
+        if (com.example.avatar3d.RobloxRbxmBinaryParser.isBinaryRbxm(bytes)) {
+            return parseRbxlBinary(title, placeId, bytes)
+        }
+        if (com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) {
+            return parseRbxlx(title, placeId, String(bytes, Charsets.UTF_8))
+        }
+        return null
+    }
+
+    fun parseRbxlBinary(
+        title: String,
+        placeId: Long,
+        bytes: ByteArray,
+    ): WorldSceneData? {
+        val doc = com.example.avatar3d.RobloxRbxmBinaryParser.parse(bytes) ?: return null
+        val supportedClasses = setOf("Part", "SpawnLocation", "WedgePart", "TrussPart", "Seat", "VehicleSeat")
+        val rawParts = mutableListOf<WorldPart>()
+        val scripts = mutableListOf<String>()
+
+        for (inst in doc.allInstances) {
+            if (rawParts.size >= MAX_PARSED_PARTS) break
+            val cls = inst.className
+            if (cls in supportedClasses) {
+                val cf = inst.cframeProp("CFrame") ?: inst.cframeProp("CoordinateFrame")
+                val sz = inst.vec3Prop("size") ?: inst.vec3Prop("Size") ?: com.example.data.model.Vec3Data(4f, 1.2f, 2f)
+                val tx = cf?.tx ?: 0f
+                val ty = cf?.ty ?: 0f
+                val tz = cf?.tz ?: 0f
+
+                val name = inst.stringProp("Name") ?: cls
+                val colorProp = (inst.props["Color"] as? Int) ?: (inst.props["Color3uint8"] as? Int)
+                val brickColor = inst.intProp("BrickColor")
+                val argb = colorProp ?: (brickColor?.let { RobloxBrickColorPalette.lookupColor(it.toString()) } ?: 0xFF999999.toInt())
+                val transparency = inst.floatProp("Transparency") ?: 0f
+                val canCollide = inst.boolProp("CanCollide") ?: true
+                val isSpawn = cls.equals("SpawnLocation", ignoreCase = true) || name.contains("Spawn", ignoreCase = true)
+
+                rawParts.add(
+                    WorldPart(
+                        id = "rbxl_${rawParts.size}_${name.take(12)}",
+                        name = name,
+                        px = tx,
+                        py = ty,
+                        pz = tz,
+                        sx = sz.x.coerceIn(0.2f, 300f),
+                        sy = sz.y.coerceIn(0.2f, 300f),
+                        sz = sz.z.coerceIn(0.2f, 300f),
+                        argb = argb,
+                        alpha = 1.0f - transparency.coerceIn(0f, 1f),
+                        isSpawn = isSpawn,
+                        isStudded = true,
+                        canCollide = canCollide,
+                        isWedge = cls.equals("WedgePart", ignoreCase = true),
+                    )
+                )
+            } else if (cls in setOf("Script", "LocalScript")) {
+                inst.stringProp("Source")?.takeIf { it.isNotBlank() }?.let { scripts.add(it) }
+            }
+        }
+
+        if (rawParts.isEmpty()) return null
+
+        // Execute place scripts using our pure-Kotlin Luau interpreter
+        val interpreter = RuBloxLuauInterpreter(rawParts)
+        for (scriptSource in scripts.take(12)) {
+            interpreter.execute(scriptSource)
+        }
+        val interpretedParts = interpreter.getUpdatedParts()
+
+        val spawnPart = interpretedParts.firstOrNull { it.isSpawn }
+            ?: interpretedParts.firstOrNull { it.name.contains("Spawn", ignoreCase = true) }
+        val originX = spawnPart?.px ?: 0f
+        val originZ = spawnPart?.pz ?: 0f
+        val originY = spawnPart?.let { it.py + it.sy * 0.5f } ?: 0f
+
+        val needsRecenter = abs(originX) > 250f || abs(originZ) > 250f || abs(originY) > 250f
+        val shiftedParts = if (needsRecenter) {
+            interpretedParts.map {
+                it.copy(px = it.px - originX, py = it.py - originY, pz = it.pz - originZ)
+            }
+        } else interpretedParts
+
+        val spawnSurfaceY = if (needsRecenter) 0.5f else (spawnPart?.let { it.py + it.sy * 0.5f } ?: 2.0f)
+        val spawnX = if (needsRecenter) 0f else (spawnPart?.px ?: 0f)
+        val spawnZ = if (needsRecenter) 0f else (spawnPart?.pz ?: 0f)
+
+        val hasLargeFloor = shiftedParts.any { it.sx >= 32f && it.sz >= 32f && it.py <= spawnSurfaceY }
+        val finalParts = if (hasLargeFloor) {
+            shiftedParts
+        } else {
+            shiftedParts + WorldPart(
+                id = "rbxl_baseplate",
+                name = "Baseplate",
+                px = spawnX,
+                py = -1.0f,
+                pz = spawnZ,
+                sx = 180f,
+                sy = 2.0f,
+                sz = 180f,
+                argb = 0xFF636872.toInt(),
+                isStudded = true,
+            )
+        }
+
+        return WorldSceneData(
+            title = title,
+            placeId = placeId,
+            spawnX = spawnX,
+            spawnY = spawnSurfaceY + 0.25f,
+            spawnZ = spawnZ,
+            skyTopArgb = 0xFF4F8EDB.toInt(),
+            skyBottomArgb = 0xFFAAD2FA.toInt(),
+            parts = finalParts,
+            loadedFromPlaceXml = true,
+            summaryLabel = "Mapa .rbxl carregado (${finalParts.size} partes)",
+        )
+    }
+
     fun parseRbxlx(
         title: String,
         placeId: Long,

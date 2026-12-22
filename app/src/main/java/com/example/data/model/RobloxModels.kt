@@ -377,6 +377,18 @@ object RobloxBrickColorPalette {
             else -> fallbackHex
         }
     }
+
+    fun lookupColor(nameOrId: String): Int {
+        val id = nameOrId.toIntOrNull()
+        if (id != null) {
+            return colorHexForId(id).toInt()
+        }
+        val entry = bodyToneColors.firstOrNull { it.name.equals(nameOrId.trim(), ignoreCase = true) }
+        if (entry != null) {
+            return entry.hex.toInt()
+        }
+        return 0xFFA3A2A5.toInt()
+    }
 }
 
 object RuBloxFormatters {

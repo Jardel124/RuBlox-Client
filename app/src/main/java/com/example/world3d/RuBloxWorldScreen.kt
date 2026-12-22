@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -31,18 +31,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,14 +72,16 @@ import com.example.R
 import com.example.avatar3d.OfficialAnimPreset
 import com.example.avatar3d.RobloxOfficialAnimations
 import com.example.data.model.AvatarType
+import com.example.data.model.GameJoinProbeResult
 import com.example.ui.components.RuBloxLogo
 import com.example.ui.viewmodel.RuBloxWorldSession
 import kotlin.math.hypot
 
 /**
- * RuBlox's own self-contained interactive 3D world screen (never connects to or launches official Roblox).
+ * RuBlox's self-contained interactive 3D world screen.
  * Features OpenGL ES 2.0 3D scene rendering, virtual analog thumbstick, jump button, multi-touch
- * orbit camera + pinch zoom, Respawn, R6/R15 switch, and live `rbxassetid://` Animator emotes.
+ * orbit camera + pinch zoom, Respawn, 4-tab Roblox ESC Pause Menu (Jogo, Avatar, Servidores, Config.),
+ * and live `rbxassetid://` Animator emotes.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
@@ -93,23 +91,38 @@ fun RuBloxWorldScreen(
     onLoadCustomRbxAsset: (String) -> Unit,
     onStopEmote: () -> Unit,
     onSwitchRigType: (AvatarType) -> Unit,
+    onRefreshServers: () -> Unit = {},
+    onConnectServer: (String?) -> Unit = {},
+    onUpdateRenderSettings: (WorldRenderSettings) -> Unit = {},
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onExit)
-
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val rigType = session.rigModel.articulatedRig?.rigType ?: AvatarType.R15
     val presets = remember(rigType) { RobloxOfficialAnimations.presetsForRig(rigType) }
 
-    var showMenuDialog by remember { mutableStateOf(false) }
+    var showEscMenu by remember { mutableStateOf(false) }
+    var escInitialTab by remember { mutableStateOf(EscMenuTab.PLAYERS) }
     var showRbxAssetDialog by remember { mutableStateOf(false) }
     var customRbxInput by remember { mutableStateOf("507770239") }
 
     var liveStateLabel by remember { mutableStateOf("Idle") }
     var liveAnimId by remember { mutableStateOf<String?>(null) }
+
+    val sensitivityHolder = remember { floatArrayOf(session.renderSettings.cameraSensitivity) }
+
+    BackHandler {
+        when {
+            showRbxAssetDialog -> showRbxAssetDialog = false
+            showEscMenu -> showEscMenu = false
+            else -> {
+                escInitialTab = EscMenuTab.PLAYERS
+                showEscMenu = true
+            }
+        }
+    }
 
     val renderer = remember {
         RuBloxWorldRenderer(session.worldScene, session.rigModel).apply {
@@ -126,6 +139,11 @@ fun RuBloxWorldScreen(
 
     LaunchedEffect(session.rigModel) {
         renderer.submitAvatarModel(session.rigModel)
+    }
+
+    LaunchedEffect(session.renderSettings) {
+        sensitivityHolder[0] = session.renderSettings.cameraSensitivity
+        renderer.updateRenderSettings(session.renderSettings)
     }
 
     LaunchedEffect(session.customEmoteSequence, session.emoteTriggerToken) {
@@ -163,10 +181,11 @@ fun RuBloxWorldScreen(
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
+                            val sens = sensitivityHolder[0].coerceIn(0.4f, 2.5f)
                             val dx = event.x - lastX
                             val dy = event.y - lastY
-                            renderer.cameraYawDeg -= dx * 0.42f
-                            renderer.cameraPitchDeg = (renderer.cameraPitchDeg + dy * 0.28f)
+                            renderer.cameraYawDeg -= dx * 0.42f * sens
+                            renderer.cameraPitchDeg = (renderer.cameraPitchDeg + dy * 0.28f * sens)
                                 .coerceIn(-18f, 68f)
                             lastX = event.x
                             lastY = event.y
@@ -194,10 +213,21 @@ fun RuBloxWorldScreen(
         }
     }
 
+    val ticketProbe = session.serverProbeResult as? GameJoinProbeResult.TicketIssued
+    val udpRttMs = ticketProbe?.udpProbe?.rttMs
+    val serverBadgeLabel = when {
+        session.isConnectingServer -> stringResource(R.string.world_esc_connecting)
+        session.connectedJobId != null && udpRttMs != null ->
+            "${stringResource(R.string.world_esc_connected_prefix)} • ${udpRttMs}ms"
+        session.connectedJobId != null ->
+            "${stringResource(R.string.world_esc_connected_prefix)} • ${session.connectedJobId.take(6)}…"
+        else -> stringResource(R.string.world_esc_local_mode)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF151922))
+            .background(Color.Black)
             .testTag("rublox_world_screen"),
     ) {
         AndroidView(
@@ -225,7 +255,10 @@ fun RuBloxWorldScreen(
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     IconButton(
-                        onClick = { showMenuDialog = true },
+                        onClick = {
+                            escInitialTab = EscMenuTab.PLAYERS
+                            showEscMenu = true
+                        },
                         modifier = Modifier.testTag("world_menu_btn"),
                     ) {
                         RuBloxLogo(size = 24.dp)
@@ -235,9 +268,20 @@ fun RuBloxWorldScreen(
                 Surface(
                     color = Color.Black.copy(alpha = 0.56f),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            escInitialTab = EscMenuTab.PLAYERS
+                            showEscMenu = true
+                        }
+                        .testTag("world_hud_server_pill"),
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
                         Text(
                             text = session.game.name,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -252,8 +296,15 @@ fun RuBloxWorldScreen(
                             Text(
                                 text = "$rigType • $liveStateLabel",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFF8C42),
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
+                            )
+                            Text(
+                                text = "• $serverBadgeLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (session.connectedJobId != null) Color.White else Color.White.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             liveAnimId?.let { animUri ->
                                 Text(
@@ -348,7 +399,7 @@ fun RuBloxWorldScreen(
                     Text(
                         text = err,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFFF8A80),
+                        color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
@@ -364,15 +415,21 @@ fun RuBloxWorldScreen(
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(50))
                             .clickable { onPlayPresetEmote(preset) }
                             .testTag("world_emote_${preset.label}"),
                     ) {
-                        Text(
-                            text = preset.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = preset.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
                 item {
@@ -381,14 +438,16 @@ fun RuBloxWorldScreen(
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(50))
                             .clickable { showRbxAssetDialog = true }
                             .testTag("world_rbx_anim_btn"),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         ) {
-                            Icon(Icons.Outlined.Animation, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Outlined.Animation, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "rbxassetid://",
@@ -405,17 +464,25 @@ fun RuBloxWorldScreen(
                             shape = RoundedCornerShape(50),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
                                 .clickable {
                                     onStopEmote()
                                     renderer.triggerEmote(null, session.emoteTriggerToken + 1)
-                                },
+                                }
+                                .testTag("world_stop_emote_btn"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Stop,
-                                contentDescription = "Parar emote",
-                                tint = Color.White,
-                                modifier = Modifier.padding(8.dp).size(18.dp),
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Stop,
+                                    contentDescription = "Parar emote",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -452,73 +519,21 @@ fun RuBloxWorldScreen(
                 .safeDrawingPadding()
                 .padding(start = 20.dp, bottom = 20.dp),
         )
-    }
 
-    if (showMenuDialog) {
-        val accCount = session.rigModel.articulatedRig?.accessories?.size ?: 0
-        val realCount = session.rigModel.articulatedRig?.realMeshAssetIds?.size ?: 0
-        AlertDialog(
-            onDismissRequest = { showMenuDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Outlined.Menu, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(session.game.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = session.worldScene.summaryLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "Avatar $rigType • $accCount acessório(s) ($realCount malha(s) 3D real)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    HorizontalDivider(thickness = 0.5.dp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { onSwitchRigType(AvatarType.R6) },
-                            modifier = Modifier.weight(1f).height(48.dp),
-                        ) {
-                            Text("R6", fontWeight = if (rigType == AvatarType.R6) FontWeight.Bold else FontWeight.Normal)
-                        }
-                        OutlinedButton(
-                            onClick = { onSwitchRigType(AvatarType.R15) },
-                            modifier = Modifier.weight(1f).height(48.dp),
-                        ) {
-                            Text("R15", fontWeight = if (rigType == AvatarType.R15) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            renderer.requestRespawn()
-                            showMenuDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Text(stringResource(R.string.world_respawn))
-                    }
-                    Button(
-                        onClick = {
-                            showMenuDialog = false
-                            onExit()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Text(stringResource(R.string.world_exit))
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showMenuDialog = false }) {
-                    Text(stringResource(R.string.btn_close))
-                }
-            },
-        )
+        if (showEscMenu) {
+            RuBloxEscMenuOverlay(
+                session = session,
+                rigType = rigType,
+                initialTab = escInitialTab,
+                onUpdateRenderSettings = onUpdateRenderSettings,
+                onRespawn = { renderer.requestRespawn() },
+                onClose = { showEscMenu = false },
+                onExit = {
+                    showEscMenu = false
+                    onExit()
+                },
+            )
+        }
     }
 
     if (showRbxAssetDialog) {
@@ -535,7 +550,7 @@ fun RuBloxWorldScreen(
                     OutlinedTextField(
                         value = customRbxInput,
                         onValueChange = { customRbxInput = it },
-                        label = { Text("ID ou rbxassetid://") },
+                        label = { Text(stringResource(R.string.world_esc_rbx_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )

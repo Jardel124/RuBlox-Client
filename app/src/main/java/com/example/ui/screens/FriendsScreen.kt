@@ -282,6 +282,13 @@ fun FriendsScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                                Text(
+                                                    text = "@${friend.username}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ext.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
                                         }
                                     }

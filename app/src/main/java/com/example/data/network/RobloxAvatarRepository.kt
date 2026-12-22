@@ -478,7 +478,7 @@ class RobloxAvatarRepository(
         val parsed = com.example.avatar3d.RbxAssetUri.parse(uriOrId)
             ?: return@withContext RepoResult.Error("ID rbxasset:// inválido.")
 
-        // First resolve built-in official Roblox animation table (instant, zero latency)
+        // Follow built-in official Roblox animation table first (instant, zero latency)
         com.example.avatar3d.RobloxOfficialAnimations.resolveBuiltInByUri(parsed.canonicalUri, rigType)?.let {
             return@withContext RepoResult.Success(it)
         }
@@ -489,41 +489,60 @@ class RobloxAvatarRepository(
                 "Não foi possível baixar ${parsed.canonicalUri} (asset privado, indisponível ou sem conexão)."
             )
 
-        if (!com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) {
+        val isSupportedContainer = com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes) ||
+            com.example.avatar3d.RobloxRbxmBinaryParser.isBinaryRbxm(bytes)
+        if (!isSupportedContainer) {
             return@withContext RepoResult.Error(
-                "O asset ${parsed.canonicalUri} não é um KeyframeSequence XML compatível."
+                "O asset ${parsed.canonicalUri} não é um KeyframeSequence ou Animation do Roblox compatível."
             )
         }
 
-        var xml = String(bytes, Charsets.UTF_8)
-        // Follow <Item class="Animation"> pointer (`AnimationId`) if present
-        if (!xml.contains("KeyframeSequence", ignoreCase = true)) {
-            val innerUri = com.example.avatar3d.KeyframeSequenceParser.extractTargetAnimationIdFromXml(xml)
-                ?: return@withContext RepoResult.Error("O asset ${parsed.canonicalUri} não contém KeyframeSequence.")
-            com.example.avatar3d.RobloxOfficialAnimations.resolveBuiltInByUri(innerUri.canonicalUri, rigType)?.let {
-                return@withContext RepoResult.Success(it.copy(rbxAssetId = parsed.canonicalUri))
-            }
-            val innerBytes = fetchAssetDeliveryBytes(innerUri.id, cookieHeader)
-                ?: return@withContext RepoResult.Error("Falha ao baixar KeyframeSequence ${innerUri.canonicalUri}.")
-            if (!com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(innerBytes)) {
-                return@withContext RepoResult.Error("KeyframeSequence ${innerUri.canonicalUri} em formato binário não suportado.")
-            }
-            xml = String(innerBytes, Charsets.UTF_8)
-        }
-
-        val seq = com.example.avatar3d.KeyframeSequenceParser.parseKeyframeSequenceXml(
-            xml = xml,
+        // Direct KeyframeSequence (XML or Binary RBXM with LZ4/raw chunks)
+        com.example.avatar3d.KeyframeSequenceParser.parseBytes(
+            bytes = bytes,
             rbxAssetId = parsed.canonicalUri,
             rigTypeHint = rigType,
-        ) ?: return@withContext RepoResult.Error("Falha ao ler keyframes de ${parsed.canonicalUri}.")
+        )?.let { seq ->
+            return@withContext RepoResult.Success(seq)
+        }
+
+        // Follow <Item class="Animation"> pointer (`AnimationId`) in XML or Binary RBXM
+        val innerUri = com.example.avatar3d.KeyframeSequenceParser.extractTargetAnimationIdFromBytes(bytes)
+            ?: return@withContext RepoResult.Error(
+                "O asset ${parsed.canonicalUri} não contém KeyframeSequence legível (ou usa compressão ZSTD não suportada)."
+            )
+
+        com.example.avatar3d.RobloxOfficialAnimations.resolveBuiltInByUri(innerUri.canonicalUri, rigType)?.let {
+            return@withContext RepoResult.Success(it.copy(rbxAssetId = parsed.canonicalUri))
+        }
+
+        val innerBytes = fetchAssetDeliveryBytes(innerUri.id, cookieHeader)
+            ?: return@withContext RepoResult.Error("Falha ao baixar KeyframeSequence ${innerUri.canonicalUri}.")
+
+        val seq = com.example.avatar3d.KeyframeSequenceParser.parseBytes(
+            bytes = innerBytes,
+            rbxAssetId = parsed.canonicalUri,
+            rigTypeHint = rigType,
+        ) ?: return@withContext RepoResult.Error(
+            "Falha ao ler keyframes de ${innerUri.canonicalUri}."
+        )
 
         RepoResult.Success(seq)
     }
 
-    suspend fun fetchPublicPlaceXml(placeId: Long, cookie: String?): String? = withContext(Dispatchers.IO) {
+    suspend fun fetchPlaceFileBytes(placeId: Long, cookie: String?): ByteArray? = withContext(Dispatchers.IO) {
         if (placeId <= 0L) return@withContext null
         val cookieHeader = cookie?.let { ".ROBLOSECURITY=$it" }
-        val bytes = fetchAssetDeliveryBytes(placeId, cookieHeader) ?: return@withContext null
+        // 1. Try standard AssetDelivery v2 & v1
+        val bytes = fetchAssetDeliveryBytes(placeId, cookieHeader)
+        if (bytes != null && bytes.size >= 16) {
+            return@withContext bytes
+        }
+        null
+    }
+
+    suspend fun fetchPublicPlaceXml(placeId: Long, cookie: String?): String? = withContext(Dispatchers.IO) {
+        val bytes = fetchPlaceFileBytes(placeId, cookie) ?: return@withContext null
         if (!com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) return@withContext null
         String(bytes, Charsets.UTF_8)
     }
@@ -545,10 +564,17 @@ class RobloxAvatarRepository(
         cookieHeader: String?,
     ): String? {
         val bytes = fetchAssetDeliveryBytes(assetId, cookieHeader) ?: return null
-        if (com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes)) {
-            val xml = String(bytes, Charsets.UTF_8)
-            val underlyingImageId = com.example.avatar3d.RobloxAssetXmlParser.extractClothingOrFaceImageId(xml)
-                ?: return null
+        val underlyingImageId: Long? = when {
+            com.example.avatar3d.RobloxAssetXmlParser.isRobloxXml(bytes) -> {
+                val xml = String(bytes, Charsets.UTF_8)
+                com.example.avatar3d.RobloxAssetXmlParser.extractClothingOrFaceImageId(xml)
+            }
+            com.example.avatar3d.RobloxRbxmBinaryParser.isBinaryRbxm(bytes) -> {
+                com.example.avatar3d.RobloxRbxmBinaryParser.extractClothingOrFaceImageId(bytes)
+            }
+            else -> null
+        }
+        if (underlyingImageId != null && underlyingImageId > 0L) {
             val imgBytes = fetchAssetDeliveryBytes(underlyingImageId, cookieHeader) ?: return null
             return if (isImagePayload(imgBytes)) {
                 assetCache.saveRawBytes("img_asset_$underlyingImageId", imgBytes)?.absolutePath

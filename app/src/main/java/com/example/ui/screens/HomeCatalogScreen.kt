@@ -269,6 +269,14 @@ fun HomeCatalogScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                     textAlign = TextAlign.Center,
                                                 )
+                                                Text(
+                                                    text = "@${friend.username}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = LocalRuBloxColors.current.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center,
+                                                )
                                             }
                                         }
                                     }

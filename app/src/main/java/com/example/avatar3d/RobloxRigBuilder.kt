@@ -110,13 +110,42 @@ object RobloxRigBuilder {
         val hasShoes = hasLayeredShoes(look)
         val torsoShirtColor = tintGarmentIfPlain(bc.torso, bc.head, look.classicShirt != null || look.defaultShirtApplied, true)
 
-        val headR = 0.60f * s.head.coerceIn(0.9f, 1.15f)
-        val headH = 1.20f * s.head.coerceIn(0.9f, 1.15f)
+        val headScale = s.head.coerceIn(0.9f, 1.15f)
+        val headR = 0.599f * headScale
+        val headH = 1.202f * headScale
         val faceKey = if (visualAssets.faceTexturePath != null) REAL_FACE_TEXTURE_KEY else PROCEDURAL_FACE_KEY
         val isProcFace = visualAssets.faceTexturePath == null
 
-        val torsoGroups = mutableListOf<MeshGroup>(
-            uvBeveledBoxGroup("torso", torsoMat, 0f, 0f, 0f, 2.0f, 2.0f, 1.0f, 0.08f, uvLayout = RobloxTemplateUvs.torsoFull())
+        val r6Meshes = BundledCharacterModels.getR6Parts()
+        fun r6PartMesh(
+            objName: String,
+            outName: String,
+            mat: MaterialDef,
+            sx: Float, sy: Float, sz: Float,
+            uvLayout: BoxUvLayout?,
+            scaleAll: Float = 1f,
+        ): MeshGroup {
+            val raw = r6Meshes[objName]
+            if (raw != null) {
+                return BundledCharacterModels.buildPartMeshGroup(
+                    part = raw,
+                    groupName = outName,
+                    material = mat,
+                    scaleX = scaleAll,
+                    scaleY = scaleAll,
+                    scaleZ = scaleAll,
+                    uvLayout = uvLayout,
+                )
+            }
+            return if (objName == "head") {
+                robloxHeadGroup(outName, mat, 0f, 0f, 0f, headR, headH)
+            } else {
+                uvBeveledBoxGroup(outName, mat, 0f, 0f, 0f, sx, sy, sz, 0.08f, uvLayout = uvLayout)
+            }
+        }
+
+        val torsoGroups = mutableListOf(
+            r6PartMesh("torso", "torso", torsoMat, 2.0f, 2.0f, 1.0f, RobloxTemplateUvs.torsoFull())
         )
         if (look.classicTShirt != null) {
             val tMat = if (visualAssets.tShirtTexturePath != null) {
@@ -124,24 +153,22 @@ object RobloxRigBuilder {
             } else {
                 matFromArgb("tshirt_print", 0xFFFF5500.toInt())
             }
-            torsoGroups.add(frontQuadGroup("tshirt_print", tMat, 0f, 0.14f, 0.515f, 1.32f, 1.18f))
+            torsoGroups.add(frontQuadGroup("tshirt_print", tMat, 0f, 0.14f, 0.506f, 1.32f, 1.18f))
         }
         if (hasJacket) {
             torsoGroups.add(beveledBoxGroup("jacket_shell", matFromArgb("jacket", shadeColor(torsoShirtColor, 0.78f)), 0f, 0.03f, 0f, 2.12f, 1.88f, 1.12f, 0.10f))
         }
 
-        val headGroups = mutableListOf<MeshGroup>(
-            cylinderGroup("neck_collar", headMat, 0f, -0.58f, 0f, 0.30f, 0.22f, 12),
-            robloxHeadGroup("head", headMat, 0f, 0f, 0f, headR, headH),
-            faceQuadGroup(0f, 0f, headR + 0.015f, headR * 1.56f, headH * 0.80f, faceKey, isProcFace),
+        val headGroups = mutableListOf(
+            cylinderGroup("neck_collar", headMat, 0f, -0.58f * headScale, 0f, 0.28f * headScale, 0.22f * headScale, 12),
+            r6PartMesh("head", "head", headMat, headR * 2f, headH, headR * 2f, null, scaleAll = headScale),
+            curvedFaceDecalGroup(headScale = headScale, texKey = faceKey, isProcedural = isProcFace),
         )
 
-        val lLegGroups = mutableListOf(
-            uvBeveledBoxGroup("lleg", lLegMat, 0f, 0f, 0f, 1.0f, 2.0f, 1.0f, 0.07f, uvLayout = RobloxTemplateUvs.leftLimbFull())
-        )
-        val rLegGroups = mutableListOf(
-            uvBeveledBoxGroup("rleg", rLegMat, 0f, 0f, 0f, 1.0f, 2.0f, 1.0f, 0.07f, uvLayout = RobloxTemplateUvs.rightLimbFull())
-        )
+        val lArmGroups = listOf(r6PartMesh("left_arm", "larm", lArmMat, 1f, 2f, 1f, RobloxTemplateUvs.leftLimbFull()))
+        val rArmGroups = listOf(r6PartMesh("right_arm", "rarm", rArmMat, 1f, 2f, 1f, RobloxTemplateUvs.rightLimbFull()))
+        val lLegGroups = mutableListOf(r6PartMesh("left_leg", "lleg", lLegMat, 1f, 2f, 1f, RobloxTemplateUvs.leftLimbFull()))
+        val rLegGroups = mutableListOf(r6PartMesh("right_leg", "rleg", rLegMat, 1f, 2f, 1f, RobloxTemplateUvs.rightLimbFull()))
         if (hasShoes) {
             val shoeMat = matFromArgb("shoes", 0xFF23262C.toInt())
             lLegGroups.add(beveledBoxGroup("lshoe", shoeMat, 0f, -0.84f, 0.09f, 1.08f, 0.36f, 1.22f, 0.06f))
@@ -150,20 +177,20 @@ object RobloxRigBuilder {
 
         val headAtts = listOf(
             RigAttachment("HatAttachment", "Head", 0f, headH * 0.46f, 0f),
-            RigAttachment("HairAttachment", "Head", 0f, headH * 0.40f, -0.02f),
-            RigAttachment("FaceFrontAttachment", "Head", 0f, 0.06f, headR + 0.04f),
+            RigAttachment("HairAttachment", "Head", 0f, headH * 0.39f, -0.02f),
+            RigAttachment("FaceFrontAttachment", "Head", 0f, 0.05f * headScale, headR + 0.03f),
             RigAttachment("FaceCenterAttachment", "Head", 0f, 0f, 0f),
         )
         val torsoAtts = listOf(
             RigAttachment("NeckAttachment", "Torso", 0f, 1.0f, 0f),
-            RigAttachment("BodyFrontAttachment", "Torso", 0f, 0.08f, 0.56f),
-            RigAttachment("BodyBackAttachment", "Torso", 0f, 0.14f, -0.58f),
+            RigAttachment("BodyFrontAttachment", "Torso", 0f, 0.08f, 0.54f),
+            RigAttachment("BodyBackAttachment", "Torso", 0f, 0.12f, -0.54f),
             RigAttachment("WaistCenterAttachment", "Torso", 0f, -0.92f, 0f),
             RigAttachment("LeftCollarAttachment", "Torso", -1.0f, 1.0f, 0f),
             RigAttachment("RightCollarAttachment", "Torso", 1.0f, 1.0f, 0f),
         )
-        val lArmAtts = listOf(RigAttachment("LeftShoulderAttachment", "Left Arm", 0f, 1.0f, 0f))
-        val rArmAtts = listOf(RigAttachment("RightShoulderAttachment", "Right Arm", 0f, 1.0f, 0f))
+        val lArmAtts = listOf(RigAttachment("LeftShoulderAttachment", "Left Arm", 0f, 0.96f, 0f))
+        val rArmAtts = listOf(RigAttachment("RightShoulderAttachment", "Right Arm", 0f, 0.96f, 0f))
 
         val parts = linkedMapOf(
             ArticulatedAvatarRig.ROOT_PART_NAME to RigPartNode(
@@ -172,8 +199,8 @@ object RobloxRigBuilder {
             ),
             "Torso" to RigPartNode("Torso", 2f, 2f, 1f, true, torsoGroups, torsoAtts),
             "Head" to RigPartNode("Head", headR * 2f, headH, headR * 2f, true, headGroups, headAtts),
-            "Left Arm" to RigPartNode("Left Arm", 1f, 2f, 1f, true, listOf(uvBeveledBoxGroup("larm", lArmMat, 0f, 0f, 0f, 1f, 2f, 1f, 0.07f, uvLayout = RobloxTemplateUvs.leftLimbFull())), lArmAtts),
-            "Right Arm" to RigPartNode("Right Arm", 1f, 2f, 1f, true, listOf(uvBeveledBoxGroup("rarm", rArmMat, 0f, 0f, 0f, 1f, 2f, 1f, 0.07f, uvLayout = RobloxTemplateUvs.rightLimbFull())), rArmAtts),
+            "Left Arm" to RigPartNode("Left Arm", 1f, 2f, 1f, true, lArmGroups, lArmAtts),
+            "Right Arm" to RigPartNode("Right Arm", 1f, 2f, 1f, true, rArmGroups, rArmAtts),
             "Left Leg" to RigPartNode("Left Leg", 1f, 2f, 1f, true, lLegGroups),
             "Right Leg" to RigPartNode("Right Leg", 1f, 2f, 1f, true, rLegGroups),
         )
@@ -181,7 +208,7 @@ object RobloxRigBuilder {
         // Authentic Roblox R6 Motor6D C0 / C1 offsets (pivot at anatomical shoulders, hips & neck!)
         val joints = listOf(
             Motor6DJoint("RootJoint", ArticulatedAvatarRig.ROOT_PART_NAME, "Torso", Mat4.identity(), Mat4.identity()),
-            Motor6DJoint("Neck", "Torso", "Head", Mat4.translation(0f, 1.0f, 0f), Mat4.translation(0f, -0.58f, 0f)),
+            Motor6DJoint("Neck", "Torso", "Head", Mat4.translation(0f, 1.0f, 0f), Mat4.translation(0f, -0.58f * headScale, 0f)),
             Motor6DJoint("Left Shoulder", "Torso", "Left Arm", Mat4.translation(-1.0f, 0.5f, 0f), Mat4.translation(0.5f, 0.5f, 0f)),
             Motor6DJoint("Right Shoulder", "Torso", "Right Arm", Mat4.translation(1.0f, 0.5f, 0f), Mat4.translation(-0.5f, 0.5f, 0f)),
             Motor6DJoint("Left Hip", "Torso", "Left Leg", Mat4.translation(-1.0f, -1.0f, 0f), Mat4.translation(-0.5f, 1.0f, 0f)),
@@ -272,13 +299,37 @@ object RobloxRigBuilder {
         val rulMat = if (hasPantsTex) texturedOutfitMat("rul", COMPOSITE_RIGHT_LEG_KEY) else matFromArgb("rul", pantsR)
         val rllMat = if (hasPantsTex) texturedOutfitMat("rll", COMPOSITE_RIGHT_LEG_KEY) else matFromArgb("rll", shadeColor(pantsR, 0.95f))
 
+        val r15Meshes = BundledCharacterModels.getR15Parts()
+        fun r15PartMesh(
+            dummyName: String,
+            outName: String,
+            mat: MaterialDef,
+            sx: Float, sy: Float, sz: Float,
+            uvLayout: BoxUvLayout?,
+            scaleX: Float = wS, scaleY: Float = hS, scaleZ: Float = dS,
+        ): MeshGroup {
+            val raw = r15Meshes[dummyName]
+            if (raw != null) {
+                return BundledCharacterModels.buildPartMeshGroup(
+                    part = raw,
+                    groupName = outName,
+                    material = mat,
+                    scaleX = scaleX,
+                    scaleY = scaleY,
+                    scaleZ = scaleZ,
+                    uvLayout = uvLayout,
+                )
+            }
+            return uvBeveledBoxGroup(outName, mat, 0f, 0f, 0f, sx, sy, sz, 0.08f, uvLayout = uvLayout)
+        }
+
         val headGroups = listOf(
             cylinderGroup("neck_collar", matFromArgb("head", bc.head), 0f, -headH * 0.48f, 0f, 0.26f * wS, 0.22f * hS, 12),
-            robloxHeadGroup("head", matFromArgb("head", bc.head), 0f, 0f, 0f, headR, headH),
-            faceQuadGroup(0f, 0f, headR + 0.015f, headR * 1.56f, headH * 0.80f, faceKey, isProcFace),
+            r15PartMesh("Dummy1", "head", matFromArgb("head", bc.head), headR * 2f, headH, headR * 2f, null, scaleX = s.head, scaleY = s.head, scaleZ = s.head),
+            curvedFaceDecalGroup(headScale = s.head, texKey = faceKey, isProcedural = isProcFace),
         )
         val utGroups = mutableListOf<MeshGroup>(
-            uvBeveledBoxGroup("upper_torso", utMat, 0f, 0f, 0f, utW, utH, utD, 0.10f, uvLayout = RobloxTemplateUvs.torsoUpper())
+            r15PartMesh("Dummy9", "upper_torso", utMat, utW, utH, utD, RobloxTemplateUvs.torsoUpper(), scaleX = wS * (0.94f + s.bodyType * 0.08f), scaleY = hS, scaleZ = dS)
         )
         if (look.classicTShirt != null) {
             val tMat = if (visualAssets.tShirtTexturePath != null) {
@@ -324,25 +375,25 @@ object RobloxRigBuilder {
             ArticulatedAvatarRig.ROOT_PART_NAME to RigPartNode(
                 ArticulatedAvatarRig.ROOT_PART_NAME, 2f, 2f, 1f, false, emptyList(),
             ),
-            "LowerTorso" to RigPartNode("LowerTorso", ltW, ltH, ltD, true, listOf(uvBeveledBoxGroup("lt", ltMat, 0f, 0f, 0f, ltW, ltH, ltD, 0.08f, uvLayout = RobloxTemplateUvs.torsoLower())), ltAtts),
+            "LowerTorso" to RigPartNode("LowerTorso", ltW, ltH, ltD, true, listOf(r15PartMesh("Dummy2", "lt", ltMat, ltW, ltH, ltD, RobloxTemplateUvs.torsoLower(), scaleX = wS * taper, scaleY = hS, scaleZ = dS)), ltAtts),
             "UpperTorso" to RigPartNode("UpperTorso", utW, utH, utD, true, utGroups, utAtts),
             "Head" to RigPartNode("Head", headR * 2f, headH, headR * 2f, true, headGroups, headAtts),
 
-            "LeftUpperArm" to RigPartNode("LeftUpperArm", uaW, uaH, uaD, true, listOf(uvBeveledBoxGroup("lua", luaMat, 0f, 0f, 0f, uaW, uaH, uaD, 0.09f, uvLayout = RobloxTemplateUvs.leftLimbSegment(0))), lUaAtts),
-            "LeftLowerArm" to RigPartNode("LeftLowerArm", laW, laH, laD, true, listOf(uvBeveledBoxGroup("lla", llaMat, 0f, 0f, 0f, laW, laH, laD, 0.08f, uvLayout = RobloxTemplateUvs.leftLimbSegment(1)))),
-            "LeftHand" to RigPartNode("LeftHand", hdW, hdH, hdD, true, listOf(uvBeveledBoxGroup("lh", lhMat, 0f, 0f, 0f, hdW, hdH, hdD, 0.07f, uvLayout = RobloxTemplateUvs.leftLimbSegment(2)))),
+            "LeftUpperArm" to RigPartNode("LeftUpperArm", uaW, uaH, uaD, true, listOf(r15PartMesh("Dummy10", "lua", luaMat, uaW, uaH, uaD, RobloxTemplateUvs.leftLimbSegment(0), scaleX = wS * taper, scaleY = hS, scaleZ = dS)), lUaAtts),
+            "LeftLowerArm" to RigPartNode("LeftLowerArm", laW, laH, laD, true, listOf(r15PartMesh("Dummy11", "lla", llaMat, laW, laH, laD, RobloxTemplateUvs.leftLimbSegment(1), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
+            "LeftHand" to RigPartNode("LeftHand", hdW, hdH, hdD, true, listOf(r15PartMesh("Dummy12", "lh", lhMat, hdW, hdH, hdD, RobloxTemplateUvs.leftLimbSegment(2), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
 
-            "RightUpperArm" to RigPartNode("RightUpperArm", uaW, uaH, uaD, true, listOf(uvBeveledBoxGroup("rua", ruaMat, 0f, 0f, 0f, uaW, uaH, uaD, 0.09f, uvLayout = RobloxTemplateUvs.rightLimbSegment(0))), rUaAtts),
-            "RightLowerArm" to RigPartNode("RightLowerArm", laW, laH, laD, true, listOf(uvBeveledBoxGroup("rla", rlaMat, 0f, 0f, 0f, laW, laH, laD, 0.08f, uvLayout = RobloxTemplateUvs.rightLimbSegment(1)))),
-            "RightHand" to RigPartNode("RightHand", hdW, hdH, hdD, true, listOf(uvBeveledBoxGroup("rh", rhMat, 0f, 0f, 0f, hdW, hdH, hdD, 0.07f, uvLayout = RobloxTemplateUvs.rightLimbSegment(2)))),
+            "RightUpperArm" to RigPartNode("RightUpperArm", uaW, uaH, uaD, true, listOf(r15PartMesh("Dummy13", "rua", ruaMat, uaW, uaH, uaD, RobloxTemplateUvs.rightLimbSegment(0), scaleX = wS * taper, scaleY = hS, scaleZ = dS)), rUaAtts),
+            "RightLowerArm" to RigPartNode("RightLowerArm", laW, laH, laD, true, listOf(r15PartMesh("Dummy14", "rla", rlaMat, laW, laH, laD, RobloxTemplateUvs.rightLimbSegment(1), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
+            "RightHand" to RigPartNode("RightHand", hdW, hdH, hdD, true, listOf(r15PartMesh("Dummy15", "rh", rhMat, hdW, hdH, hdD, RobloxTemplateUvs.rightLimbSegment(2), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
 
-            "LeftUpperLeg" to RigPartNode("LeftUpperLeg", ulW, ulH, ulD, true, listOf(uvBeveledBoxGroup("lul", lulMat, 0f, 0f, 0f, ulW, ulH, ulD, 0.08f, uvLayout = RobloxTemplateUvs.leftLimbSegment(0)))),
-            "LeftLowerLeg" to RigPartNode("LeftLowerLeg", llW, llH, llD, true, listOf(uvBeveledBoxGroup("lll", lllMat, 0f, 0f, 0f, llW, llH, llD, 0.08f, uvLayout = RobloxTemplateUvs.leftLimbSegment(1)))),
-            "LeftFoot" to RigPartNode("LeftFoot", ftW, ftH, ftD, true, listOf(uvBeveledBoxGroup("lf", lfMat, 0f, 0f, 0.09f, ftW, ftH, ftD, 0.06f, uvLayout = RobloxTemplateUvs.leftLimbSegment(2)))),
+            "LeftUpperLeg" to RigPartNode("LeftUpperLeg", ulW, ulH, ulD, true, listOf(r15PartMesh("Dummy3", "lul", lulMat, ulW, ulH, ulD, RobloxTemplateUvs.leftLimbSegment(0), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
+            "LeftLowerLeg" to RigPartNode("LeftLowerLeg", llW, llH, llD, true, listOf(r15PartMesh("Dummy4", "lll", lllMat, llW, llH, llD, RobloxTemplateUvs.leftLimbSegment(1), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
+            "LeftFoot" to RigPartNode("LeftFoot", ftW, ftH, ftD, true, listOf(r15PartMesh("Dummy5", "lf", lfMat, ftW, ftH, ftD, RobloxTemplateUvs.leftLimbSegment(2), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
 
-            "RightUpperLeg" to RigPartNode("RightUpperLeg", ulW, ulH, ulD, true, listOf(uvBeveledBoxGroup("rul", rulMat, 0f, 0f, 0f, ulW, ulH, ulD, 0.08f, uvLayout = RobloxTemplateUvs.rightLimbSegment(0)))),
-            "RightLowerLeg" to RigPartNode("RightLowerLeg", llW, llH, llD, true, listOf(uvBeveledBoxGroup("rll", rllMat, 0f, 0f, 0f, llW, llH, llD, 0.08f, uvLayout = RobloxTemplateUvs.rightLimbSegment(1)))),
-            "RightFoot" to RigPartNode("RightFoot", ftW, ftH, ftD, true, listOf(uvBeveledBoxGroup("rf", rfMat, 0f, 0f, 0.09f, ftW, ftH, ftD, 0.06f, uvLayout = RobloxTemplateUvs.rightLimbSegment(2)))),
+            "RightUpperLeg" to RigPartNode("RightUpperLeg", ulW, ulH, ulD, true, listOf(r15PartMesh("Dummy6", "rul", rulMat, ulW, ulH, ulD, RobloxTemplateUvs.rightLimbSegment(0), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
+            "RightLowerLeg" to RigPartNode("RightLowerLeg", llW, llH, llD, true, listOf(r15PartMesh("Dummy7", "rll", rllMat, llW, llH, llD, RobloxTemplateUvs.rightLimbSegment(1), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
+            "RightFoot" to RigPartNode("RightFoot", ftW, ftH, ftD, true, listOf(r15PartMesh("Dummy8", "rf", rfMat, ftW, ftH, ftD, RobloxTemplateUvs.rightLimbSegment(2), scaleX = wS * taper, scaleY = hS, scaleZ = dS))),
         )
 
         val hipX = ltW * 0.27f
@@ -683,7 +734,11 @@ object RobloxRigBuilder {
 
     // --- Geometry Primitives ---
 
-    private fun faceQuadGroup(cx: Float, cy: Float, z: Float, w: Float, h: Float, texKey: String, isProcedural: Boolean): MeshGroup {
+    /**
+     * Generates a curved cylindrical face decal patch matching the exact profile of the bundled
+     * Roblox Head (`Dummy1` / `head`: radius ~0.601 across `y = ±0.301`, tapering to 0.579 at `±0.415`).
+     */
+    private fun curvedFaceDecalGroup(headScale: Float, texKey: String, isProcedural: Boolean): MeshGroup {
         val mat = MaterialDef(
             name = "classic_face",
             diffuseR = 1f, diffuseG = 1f, diffuseB = 1f,
@@ -691,7 +746,46 @@ object RobloxRigBuilder {
             textureHash = texKey,
             isProceduralFace = isProcedural,
         )
-        return frontQuadGroup("classic_face", mat, cx, cy, z, w, h)
+        val bands = listOf(
+            -0.415f to 0.594f,
+            -0.301f to 0.616f,
+            0.000f to 0.616f,
+            0.301f to 0.616f,
+            0.415f to 0.594f,
+        )
+        val hCols = 8
+        val maxTheta = (40.0 * PI / 180.0).toFloat()
+        val buf = ArrayList<Float>((bands.size - 1) * hCols * 48)
+        fun emit(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, u: Float, v: Float) {
+            buf.add(x); buf.add(y); buf.add(z)
+            buf.add(nx); buf.add(ny); buf.add(nz)
+            buf.add(u); buf.add(v)
+        }
+        for (bi in 0 until bands.size - 1) {
+            val (y0f, r0f) = bands[bi]
+            val (y1f, r1f) = bands[bi + 1]
+            val y0 = y0f * headScale; val r0 = r0f * headScale
+            val y1 = y1f * headScale; val r1 = r1f * headScale
+            val v0 = 1f - bi.toFloat() / (bands.size - 1).toFloat()
+            val v1 = 1f - (bi + 1).toFloat() / (bands.size - 1).toFloat()
+            for (ci in 0 until hCols) {
+                val u0 = ci.toFloat() / hCols.toFloat()
+                val u1 = (ci + 1).toFloat() / hCols.toFloat()
+                val a0 = -maxTheta + 2f * maxTheta * u0
+                val a1 = -maxTheta + 2f * maxTheta * u1
+                val s0 = sin(a0); val c0 = cos(a0)
+                val s1 = sin(a1); val c1 = cos(a1)
+                // CCW front-facing around +Z
+                emit(s0 * r0, y0, c0 * r0, s0, 0f, c0, u0, v0)
+                emit(s1 * r0, y0, c1 * r0, s1, 0f, c1, u1, v0)
+                emit(s1 * r1, y1, c1 * r1, s1, 0f, c1, u1, v1)
+                emit(s0 * r0, y0, c0 * r0, s0, 0f, c0, u0, v0)
+                emit(s1 * r1, y1, c1 * r1, s1, 0f, c1, u1, v1)
+                emit(s0 * r1, y1, c0 * r1, s0, 0f, c0, u0, v1)
+            }
+        }
+        val arr = buf.toFloatArray()
+        return MeshGroup("classic_face", mat, arr, arr.size / 8)
     }
 
     private fun frontQuadGroup(name: String, mat: MaterialDef, cx: Float, cy: Float, z: Float, w: Float, h: Float): MeshGroup {
@@ -924,7 +1018,7 @@ object RobloxRigBuilder {
         return MeshGroup(name, mat, arr, arr.size / 8)
     }
 
-    private data class UvRect(val u0: Float, val v0: Float, val u1: Float, val v1: Float) {
+    internal data class UvRect(val u0: Float, val v0: Float, val u1: Float, val v1: Float) {
         fun sliceVertical(startFrac: Float, endFrac: Float): UvRect {
             val h = v1 - v0
             return UvRect(u0, v0 + h * startFrac, u1, v0 + h * endFrac)
@@ -944,7 +1038,7 @@ object RobloxRigBuilder {
         }
     }
 
-    private data class BoxUvLayout(
+    internal data class BoxUvLayout(
         val front: UvRect,
         val back: UvRect,
         val posX: UvRect,
@@ -964,7 +1058,7 @@ object RobloxRigBuilder {
     }
 
     /** Official Roblox 585x559 Classic Shirt / Pants UV coordinates. */
-    private object RobloxTemplateUvs {
+    internal object RobloxTemplateUvs {
         fun torsoFull(): BoxUvLayout = BoxUvLayout(
             front = UvRect.px(231, 74, 128, 128),
             back = UvRect.px(427, 74, 128, 128),

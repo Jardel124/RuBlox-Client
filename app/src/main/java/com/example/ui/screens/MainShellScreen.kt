@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -126,6 +127,15 @@ fun MainShellScreen(
                                     Icon(
                                         imageVector = Icons.Outlined.Search,
                                         contentDescription = stringResource(R.string.cd_search),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = vm::openSettingsDialog,
+                                    modifier = Modifier.testTag("home_settings_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Settings,
+                                        contentDescription = "Configurações",
                                     )
                                 }
                                 IconButton(
@@ -347,6 +357,7 @@ fun MainShellScreen(
                 onSelectRecommendation = vm::openGameDetails,
                 onCreatorClick = vm::openPlayerProfile,
                 onPlayGame = vm::enterRuBloxWorld,
+                onBrowseRealServers = vm::startBetaGameEntryTest,
                 onDismiss = vm::closeGameDetails,
             )
         }
@@ -358,6 +369,9 @@ fun MainShellScreen(
                 onLoadCustomRbxAsset = { uri -> vm.loadCustomRbxAssetAnimation(uri, inWorld = true) },
                 onStopEmote = { vm.stopAvatarActionAnimation(inWorld = true) },
                 onSwitchRigType = vm::switchWorldRigType,
+                onRefreshServers = vm::refreshWorldServers,
+                onConnectServer = vm::connectInWorldToServer,
+                onUpdateRenderSettings = vm::updateWorldRenderSettings,
                 onExit = vm::exitRuBloxWorld,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -367,6 +381,14 @@ fun MainShellScreen(
             BetaGameEntrySheet(
                 state = entryState,
                 onSelectServer = vm::connectToPublicServer,
+                onEnterWorld3D = {
+                    vm.enterRuBloxWorldFromServer(
+                        game = entryState.game,
+                        selectedJobId = entryState.selectedJobId,
+                        preloadedServers = entryState.publicServers,
+                        joinProbe = entryState.joinProbeResult,
+                    )
+                },
                 onDismiss = vm::closeBetaGameEntryTest,
             )
         }
@@ -379,6 +401,14 @@ fun MainShellScreen(
                 onStartDownload = vm::startUpdateDownload,
                 onConfirmInstall = vm::confirmInstallUpdate,
                 onDismiss = vm::closeUpdateDialog,
+            )
+        }
+
+        if (uiState.showSettingsDialog) {
+            com.example.ui.components.SettingsDialog(
+                userProfile = uiState.userProfile,
+                onLogout = vm::logout,
+                onDismiss = vm::closeSettingsDialog,
             )
         }
     }

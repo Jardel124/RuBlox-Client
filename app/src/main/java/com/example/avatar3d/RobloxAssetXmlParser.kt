@@ -76,11 +76,17 @@ object RobloxAssetXmlParser {
     }
 
     /**
-     * Scans binary `<roblox!` RBXM bytes for embedded attachment name tokens and ASCII `rbxassetid://` / `asset/?id=` URIs
-     * so modern binary accessories also expose their attachment point cleanly.
+     * Parses binary `<roblox!` RBXM bytes using [RobloxRbxmBinaryParser] (supporting compressed LZ4 chunks,
+     * `AttachmentPoint` CFrames, `MeshPart`/`SpecialMesh` IDs & sizes), falling back to raw ASCII token scan
+     * if a chunk uses an unsupported codec.
      */
     fun parseBinaryRbxmFallback(assetId: Long, bytes: ByteArray): ParsedAccessorySpec? {
         if (!isRobloxBinary(bytes)) return null
+        RobloxRbxmBinaryParser.parseAccessorySpec(assetId, bytes)?.let { parsed ->
+            if (parsed.attachmentName != null || parsed.meshId != null || parsed.textureId != null || parsed.partSize != null) {
+                return parsed
+            }
+        }
         val text = String(bytes, Charsets.ISO_8859_1)
         val knownAttachments = listOf(
             "HatAttachment", "HairAttachment", "FaceFrontAttachment", "FaceCenterAttachment",

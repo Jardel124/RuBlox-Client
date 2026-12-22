@@ -17,25 +17,32 @@ Cliente independente para Android com identidade visual em **laranja** (`#FF5500
 
 ---
 
-## Principais Novidades e Correções (v0.0.2.1)
+### 1. Modelos Oficiais R6 e R15 Integrados (`models/*.obj`)
+- **Geometria autêntica nos rigs:** substituição dos blocos gerados procedurais pelos modelos OBJ fornecidos (`r6_blocky.obj` para as 6 partes clássicas e `r15_blocky.obj` para as 15 partes articuladas `Dummy1..Dummy15`).
+- **Mapeamento UV e normais:** projeção UV automática da matriz clássica 585x559 de Camisas/Calças, recálculo de normais para escalas anatômicas do avatar e patch curvado cilíndrico do decalque facial compatível com o perfil da cabeça do Roblox.
 
-### 1. Motor 3D Próprio de Jogos no RuBlox (`world3d`)
-- Ao tocar em **Jogar** (início, detalhes ou catálogo), o usuário entra diretamente no **`RuBloxWorldScreen`**, renderizado localmente pelo próprio **OpenGL ES 2.0** do RuBlox.
-- **Zero conexão ao servidor/app oficial do Roblox:** todos os links externos (`roblox://`, `com.roblox.client`) e fluxos de entrada em servidor oficial foram removidos das ações de jogo.
-- **Avatar real dentro do mundo:** gera o avatar R6/R15 real do usuário com pele, camisa/calça compostas e acessórios acoplados sobre uma cena Baseplate com texturas de studs, `SpawnLocation`, percurso Obby/Plaza (ou partes `.rbxlx` públicas quando disponíveis), colisão AABB, salto, gravidade, respawn automático e câmera orbital touch + thumbstick virtual.
+### 2. Menu ESC Oficial no Mundo 3D (`RuBloxEscMenuOverlay`)
+- **Interface translúcida de 4 abas:**
+  - **Jogo:** informações da experiência/servidor, status do avatar, Retomar, Respawn e Sair.
+  - **Avatar:** alternância dinâmica entre R6 e R15, status de animação e catálogo de emotes com reprodução direta de `rbxassetid://`.
+  - **Servidores:** lista de servidores públicos ativos reais, latência, FPS, jogadores e botão de matchmaking automático.
+  - **Config.:** sliders de FOV, sensibilidade de câmera, distância da câmera, switches de textura de studs, sombras de contato, acessórios 3D e predefinições de iluminação do céu.
 
-### 2. Personagens R6/R15, Acessórios, Roupas e FileMesh v4
-- **Carregamento completo de acessórios:** resolução via `assetdelivery.roblox.com` (`v2` e `v1`) com suporte a **FileMesh v2.00, v3.00 e v4.00/v4.01** (sem inversão de eixo Z), extração XML/RBXM de `MeshID`, `TextureID`, `ColorMap`, `Size` e rotação completa de `AttachmentPoint` (`CoordinateFrame`), além de aliases entre `CollarAttachment` e `Shoulder`/`Neck` em R6 e R15.
-- **Roupas e rostos reais:** `resolveClothingOrDecalPng` extrai PNG/JPEG direto de XML de `Shirt`, `Pants`, `ShirtGraphic` e `Decal` com fallback de recorte limpo.
-- **Testar no avatar (`Discover` e `Marketplace`):** agora é possível equipar/testar qualquer item do catálogo ao vivo no avatar 3D sem sair do RuBlox.
+### 3. Conexão a Servidores Reais e Matchmaking
+- **Exploração e conexão real:** consulta direta a `/v1/games/{placeId}/servers/Public`, emissão de tickets `gamejoin.roblox.com` e handshake UDP via RakNet com socket real.
+- **Entrada limpa no Mundo 3D:** entrada tanto a partir da tela de detalhes da experiência e da ficha de servidores quanto diretamente de dentro do menu ESC em jogo.
 
-### 3. Sistema Oficial de `Animator` + `KeyframeSequence` + `rbxassetid://`
-- Implementação de `AvatarAnimator`, `RobloxAnimationTrack` (play/stop/blend/priority/speed) e `KeyframeSequenceParser` (XML DOM protegido contra XXE com interpolação SLERP por quatérnio e easing Roblox).
-- **IDs oficiais `rbxassetid://`:** estados de locomoção R6/R15 e emotes oficiais (`Acenar`, `Dançar`, `Torcer`) com suas respectivas referências `rbxassetid://`, além de carregamento direto de qualquer `rbxassetid://{id}` pelo Editor de Avatar ou pelo HUD dentro do jogo.
+### 4. Parser RBXM Binário (`<roblox!`) com Descompressor LZ4
+- Suporte a contêineres binários do Roblox (`.rbxm`) além do XML tradicional, incluindo descompressor LZ4 puro em Kotlin para chunks comprimidos (`INST`, `PROP`, `PRNT`, `SSTR`), permitindo carregar animações, acessórios e malhas em formato binário diretamente da CDN.
+
+### 5. Correções nos Renderizadores 3D (`Avatar3DRenderer` e `RuBloxWorldRenderer`)
+- Correção de iluminação com matriz de normais 3x3 inversa-transposta (`uNormalMatrix`).
+- Eliminação da caixa branca opaca em texturas de rostos de 420x420 via chroma-key inteligente no helper `GlAvatarTextureHelper`.
+- Neblina atmosférica no horizonte e sincronização em tempo real das configurações de vídeo.
 
 ---
 
 ## Verificações Executadas nesta Build
 
 - `./gradlew :app:assembleDebug` e `compile_applet` concluídos com sucesso (`RuBlox-v0.0.2.1-debug.apk`).
-- **35 de 35 testes unitários e Robolectric aprovados** via `./gradlew :app:testDebugUnitTest` (`AvatarLookAndRigTest`, `AvatarRigAndAnimationTest`, `RobloxPrototypeUpgradeTest`, `WorldAndAnimatorTest`, `BetaGameEntryTest`, `GitHubUpdaterTest`, `ExampleUnitTest`, `ExampleRobolectricTest`).
+- **37 de 37 testes unitários e de integração aprovados** via `./gradlew :app:testDebugUnitTest`.

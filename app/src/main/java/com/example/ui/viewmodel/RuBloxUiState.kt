@@ -15,12 +15,14 @@ import com.example.data.model.CatalogItem
 import com.example.data.model.FriendRequestItem
 import com.example.data.model.GameJoinProbeResult
 import com.example.data.model.HomeCatalog
+import com.example.data.model.PublicGameServer
 import com.example.data.model.RobloxGame
 import com.example.data.model.RobloxPlayerSummary
 import com.example.data.model.RobloxUserProfile
 import com.example.data.updater.AvailableUpdate
 import com.example.data.updater.UpdateConfig
 import com.example.data.updater.UpdateDownloadProgress
+import com.example.world3d.WorldRenderSettings
 
 enum class AppRoute {
     SPLASH,
@@ -199,6 +201,18 @@ data class BetaGameEntryState(
     val diagnosticLog: List<String> = emptyList(),
 )
 
+data class ServerPlayerInfo(
+    val userId: Long,
+    val username: String,
+    val displayName: String,
+    val px: Float,
+    val py: Float,
+    val pz: Float,
+    val yawDeg: Float = 0f,
+    val rigType: com.example.data.model.AvatarType = com.example.data.model.AvatarType.R15,
+    val isFriend: Boolean = false,
+)
+
 data class RuBloxWorldSession(
     val game: RobloxGame,
     val isLoadingWorld: Boolean,
@@ -208,6 +222,15 @@ data class RuBloxWorldSession(
     val emoteTriggerToken: Int = 0,
     val isLoadingEmote: Boolean = false,
     val emoteError: String? = null,
+    val publicServers: List<PublicGameServer> = emptyList(),
+    val isLoadingServers: Boolean = false,
+    val serversError: String? = null,
+    val connectedJobId: String? = null,
+    val isConnectingServer: Boolean = false,
+    val serverProbeResult: GameJoinProbeResult? = null,
+    val renderSettings: WorldRenderSettings = WorldRenderSettings(),
+    val serverPlayers: List<ServerPlayerInfo> = emptyList(),
+    val loadingProgressText: String = "Conectando ao servidor...",
 )
 
 data class RuBloxUiState(
@@ -233,4 +256,5 @@ data class RuBloxUiState(
     val isRefreshingProfile: Boolean = false,
     val profileMessage: String? = null,
     val updateState: UpdateUiState = UpdateUiState(),
+    val showSettingsDialog: Boolean = false,
 )

@@ -23,6 +23,9 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +60,7 @@ import com.example.ui.viewmodel.BetaGameEntryState
 fun BetaGameEntrySheet(
     state: BetaGameEntryState,
     onSelectServer: (String?) -> Unit = {},
+    onEnterWorld3D: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val ext = LocalRuBloxColors.current
@@ -225,6 +229,25 @@ fun BetaGameEntrySheet(
             }
 
             Spacer(modifier = Modifier.height(2.dp))
+            Button(
+                onClick = onEnterWorld3D,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("beta_entry_enter_world_btn"),
+            ) {
+                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.world_enter_from_server),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+            }
             OutlinedButton(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(10.dp),

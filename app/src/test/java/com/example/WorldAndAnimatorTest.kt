@@ -321,4 +321,247 @@ class WorldAndAnimatorTest {
         assertEquals(themed.spawnX, snap.avatarX, 0.01f)
         assertEquals(themed.spawnZ, snap.avatarZ, 0.01f)
     }
+
+    @Test
+    fun `bundled R6 and R15 character models load all parts with shirt-pants UVs and rig floor alignment`() {
+        val r6 = com.example.avatar3d.BundledCharacterModels.getR6Parts()
+        assertTrue(r6.containsKey("head"))
+        assertTrue(r6.containsKey("torso"))
+        assertTrue(r6.containsKey("left_arm"))
+        assertTrue(r6.containsKey("right_arm"))
+        assertTrue(r6.containsKey("left_leg"))
+        assertTrue(r6.containsKey("right_leg"))
+        assertEquals(6, r6.size)
+
+        val r15 = com.example.avatar3d.BundledCharacterModels.getR15Parts()
+        for (idx in 1..15) {
+            assertTrue("Missing Dummy$idx in r15_blocky.obj", r15.containsKey("Dummy$idx"))
+        }
+        assertEquals(15, r15.size)
+
+        val lookR6 = AvatarLook.fromConfig(AvatarConfig(avatarType = AvatarType.R6))
+        val rigR6 = RobloxRigBuilder.buildR6Rig(lookR6, AvatarVisualAssets())
+        assertEquals(6, rigR6.parts.values.count { it.isBodyPart })
+        assertTrue("R6 Torso should contain bundled OBJ geometry", rigR6.parts.getValue("Torso").localGroups.first().vertexCount > 12)
+        assertTrue(rigR6.floorY < -2.5f)
+
+        val lookR15 = AvatarLook.fromConfig(AvatarConfig(avatarType = AvatarType.R15))
+        val rigR15 = RobloxRigBuilder.buildR15Rig(lookR15, AvatarVisualAssets())
+        assertEquals(15, rigR15.parts.values.count { it.isBodyPart })
+        assertTrue("Expected R15 floorY in [-3.3, -2.8], got ${rigR15.floorY}", rigR15.floorY in -3.3f..-2.8f)
+        val upperTorsoGroup = rigR15.parts.getValue("UpperTorso").localGroups.first()
+        assertTrue("R15 UpperTorso should have bundled OBJ triangles", upperTorsoGroup.vertexCount > 36)
+        // Verify box-projected Roblox shirt template UV stayed strictly inside [0, 1]
+        var i = 0
+        while (i < upperTorsoGroup.vertices.size) {
+            val u = upperTorsoGroup.vertices[i + 6]
+            val v = upperTorsoGroup.vertices[i + 7]
+            assertTrue("Expected u in [0,1], got $u", u in -0.001f..1.001f)
+            assertTrue("Expected v in [0,1], got $v", v in -0.001f..1.001f)
+            i += 8
+        }
+    }
+
+    @Test
+    fun `binary RBXM parser decodes KeyframeSequence, Animation, Accessory, and LZ4 compressed chunks`() {
+        fun encodeRbxFloat(value: Float): Int {
+            val bits = java.lang.Float.floatToRawIntBits(value)
+            val sign = (bits ushr 31) and 1
+            return (bits shl 1) or sign
+        }
+
+        fun encodeZigZag(v: Int): Int = (v shl 1) xor (v shr 31)
+
+        fun interleaveU32(values: IntArray): ByteArray {
+            val out = ByteArray(values.size * 4)
+            for (i in values.indices) {
+                val x = values[i]
+                out[i] = ((x ushr 24) and 0xFF).toByte()
+                out[values.size + i] = ((x ushr 16) and 0xFF).toByte()
+                out[values.size * 2 + i] = ((x ushr 8) and 0xFF).toByte()
+                out[values.size * 3 + i] = (x and 0xFF).toByte()
+            }
+            return out
+        }
+
+        fun buildStringProp(classIdx: Int, propName: String, values: List<String>): ByteArray {
+            val pName = propName.toByteArray(Charsets.UTF_8)
+            val valBytes = values.map { it.toByteArray(Charsets.UTF_8) }
+            val size = 4 + 4 + pName.size + 1 + valBytes.sumOf { 4 + it.size }
+            val b = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+            b.putInt(classIdx)
+            b.putInt(pName.size); b.put(pName)
+            b.put(0x01.toByte())
+            for (vb in valBytes) {
+                b.putInt(vb.size); b.put(vb)
+            }
+            return b.array()
+        }
+
+        fun buildInst(classIdx: Int, className: String, referents: IntArray): ByteArray {
+            val cn = className.toByteArray(Charsets.UTF_8)
+            val deltas = IntArray(referents.size)
+            var prev = 0
+            for (i in referents.indices) {
+                deltas[i] = encodeZigZag(referents[i] - prev)
+                prev = referents[i]
+            }
+            val b = ByteBuffer.allocate(4 + 4 + cn.size + 1 + 4 + referents.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            b.putInt(classIdx)
+            b.putInt(cn.size); b.put(cn)
+            b.put(0.toByte())
+            b.putInt(referents.size)
+            b.put(interleaveU32(deltas))
+            return b.array()
+        }
+
+        fun buildPrnt(links: List<Pair<Int, Int>>): ByteArray {
+            val cDeltas = IntArray(links.size)
+            val pDeltas = IntArray(links.size)
+            var prevC = 0
+            var prevP = 0
+            for (i in links.indices) {
+                val (c, p) = links[i]
+                cDeltas[i] = encodeZigZag(c - prevC); prevC = c
+                pDeltas[i] = encodeZigZag(p - prevP); prevP = p
+            }
+            val b = ByteBuffer.allocate(5 + links.size * 8).order(ByteOrder.LITTLE_ENDIAN)
+            b.put(0.toByte())
+            b.putInt(links.size)
+            b.put(interleaveU32(cDeltas))
+            b.put(interleaveU32(pDeltas))
+            return b.array()
+        }
+
+        fun lz4LiteralOnlyCompress(raw: ByteArray): ByteArray {
+            // Raw LZ4 block with literal-only sequence: token (0xF0 + extended lengths) followed by all literal bytes
+            val n = raw.size
+            val headerBytes = if (n < 15) byteArrayOf((n shl 4).toByte()) else {
+                var rem = n - 15
+                val list = mutableListOf(0xF0.toByte())
+                while (rem >= 255) {
+                    list.add(255.toByte())
+                    rem -= 255
+                }
+                list.add(rem.toByte())
+                list.toByteArray()
+            }
+            return headerBytes + raw
+        }
+
+        fun buildRbxm(numClasses: Int, numInstances: Int, chunks: List<Triple<String, ByteArray, Boolean>>): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            out.write("<roblox!\u0089\u00FF\r\n\u001A\n".toByteArray(Charsets.ISO_8859_1).let {
+                // Use explicit unsigned magic bytes instead of string charset trickery
+                byteArrayOf(
+                    '<'.code.toByte(), 'r'.code.toByte(), 'o'.code.toByte(), 'b'.code.toByte(),
+                    'l'.code.toByte(), 'o'.code.toByte(), 'x'.code.toByte(), '!'.code.toByte(),
+                    0x89.toByte(), 0xFF.toByte(), 0x0D, 0x0A, 0x1A, 0x0A,
+                )
+            })
+            val hdr = ByteBuffer.allocate(18).order(ByteOrder.LITTLE_ENDIAN)
+            hdr.putShort(0) // version
+            hdr.putInt(numClasses)
+            hdr.putInt(numInstances)
+            hdr.putLong(0L) // reserved
+            out.write(hdr.array())
+
+            for ((tag, raw, compressLz4) in chunks) {
+                val payload = if (compressLz4) lz4LiteralOnlyCompress(raw) else raw
+                val ch = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+                ch.put(tag.toByteArray(Charsets.US_ASCII))
+                ch.putInt(if (compressLz4) payload.size else 0)
+                ch.putInt(raw.size)
+                ch.putInt(0)
+                out.write(ch.array())
+                out.write(payload)
+            }
+            val end = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            end.put(byteArrayOf('E'.code.toByte(), 'N'.code.toByte(), 'D'.code.toByte(), 0))
+            end.putInt(0); end.putInt(0); end.putInt(0)
+            out.write(end.array())
+            return out.toByteArray()
+        }
+
+        // 1. Animation wrapper with LZ4 compressed PROP chunk
+        val animBytes = buildRbxm(
+            numClasses = 1,
+            numInstances = 1,
+            chunks = listOf(
+                Triple("INST", buildInst(0, "Animation", intArrayOf(1)), false),
+                Triple("PROP", buildStringProp(0, "AnimationId", listOf("rbxassetid://507771019")), true),
+            ),
+        )
+        assertTrue(com.example.avatar3d.RobloxRbxmBinaryParser.isBinaryRbxm(animBytes))
+        assertEquals(
+            "rbxassetid://507771019",
+            com.example.avatar3d.RobloxRbxmBinaryParser.extractTargetAnimationId(animBytes)?.canonicalUri,
+        )
+
+        // 2. Binary KeyframeSequence with 1 Keyframe & 1 R15 Pose (Compressed PROP!)
+        val floatPropBytes = run {
+            val pn = "Time".toByteArray(Charsets.UTF_8)
+            val b = ByteBuffer.allocate(4 + 4 + pn.size + 1 + 4).order(ByteOrder.LITTLE_ENDIAN)
+            b.putInt(1); b.putInt(pn.size); b.put(pn); b.put(0x04.toByte())
+            b.put(interleaveU32(intArrayOf(encodeRbxFloat(0.4f))))
+            b.array()
+        }
+        val cframePropBytes = run {
+            val pn = "CFrame".toByteArray(Charsets.UTF_8)
+            val b = ByteBuffer.allocate(4 + 4 + pn.size + 1 + 1 + 12).order(ByteOrder.LITTLE_ENDIAN)
+            b.putInt(2); b.putInt(pn.size); b.put(pn); b.put(0x10.toByte())
+            b.put(0x02.toByte()) // identity orientId
+            b.put(interleaveU32(intArrayOf(encodeRbxFloat(0f))))
+            b.put(interleaveU32(intArrayOf(encodeRbxFloat(0.25f))))
+            b.put(interleaveU32(intArrayOf(encodeRbxFloat(0f))))
+            b.array()
+        }
+
+        val kfSeqBytes = buildRbxm(
+            numClasses = 3,
+            numInstances = 3,
+            chunks = listOf(
+                Triple("INST", buildInst(0, "KeyframeSequence", intArrayOf(1)), false),
+                Triple("INST", buildInst(1, "Keyframe", intArrayOf(2)), false),
+                Triple("INST", buildInst(2, "Pose", intArrayOf(3)), false),
+                Triple("PROP", buildStringProp(0, "Name", listOf("BinaryDance")), true),
+                Triple("PROP", buildStringProp(2, "Name", listOf("UpperTorso")), false),
+                Triple("PROP", floatPropBytes, true),
+                Triple("PROP", cframePropBytes, false),
+                Triple("PRNT", buildPrnt(listOf(2 to 1, 3 to 2)), false),
+            ),
+        )
+        val binSeq = KeyframeSequenceParser.parseBytes(kfSeqBytes, rbxAssetId = "rbxassetid://123456")
+        assertNotNull(binSeq)
+        assertEquals("BinaryDance", binSeq!!.name)
+        assertEquals(AvatarType.R15, binSeq.rigType)
+        assertEquals(1, binSeq.keyframes.size)
+        assertEquals(0.4f, binSeq.keyframes[0].time, 0.001f)
+        assertNotNull(binSeq.keyframes[0].poses["Waist"])
+
+        // 3. Binary Accessory with MeshPart + Attachment
+        val accBytes = buildRbxm(
+            numClasses = 3,
+            numInstances = 3,
+            chunks = listOf(
+                Triple("INST", buildInst(0, "Accessory", intArrayOf(10)), false),
+                Triple("INST", buildInst(1, "MeshPart", intArrayOf(11)), false),
+                Triple("INST", buildInst(2, "Attachment", intArrayOf(12)), false),
+                Triple("PROP", buildStringProp(1, "MeshID", listOf("rbxassetid://777111")), true),
+                Triple("PROP", buildStringProp(1, "TextureID", listOf("rbxassetid://777222")), false),
+                Triple("PROP", buildStringProp(2, "Name", listOf("HatAttachment")), true),
+                Triple("PRNT", buildPrnt(listOf(11 to 10, 12 to 11)), false),
+            ),
+        )
+        val accSpec = com.example.avatar3d.RobloxRbxmBinaryParser.parseAccessorySpec(9911L, accBytes)
+        assertNotNull(accSpec)
+        assertEquals("HatAttachment", accSpec!!.attachmentName)
+        assertEquals(777111L, accSpec.meshId)
+        assertEquals(777222L, accSpec.textureId)
+
+        // 4. WorldRenderSettings default sanity check
+        val settings = com.example.world3d.WorldRenderSettings()
+        assertTrue(settings.cameraFov in 45f..80f)
+        assertTrue(settings.showStuds && settings.showShadows && settings.showAccessories)
+    }
 }

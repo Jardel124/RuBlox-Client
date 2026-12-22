@@ -1,0 +1,10 @@
+newmtl right_legMtl
+Ka 0.215764 0.215764 0.215764
+Kd 0.215764 0.215764 0.215764
+Ks 0.0135382 0.0135382 0.0135382
+Ns 0
+d 1
+map_Ka right_leg_diff.png
+map_Kd right_leg_diff.png
+map_d right_leg_diff.png
+

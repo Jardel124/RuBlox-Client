@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,6 +61,7 @@ fun GameDetailBottomSheet(
     onSelectRecommendation: (RobloxGame) -> Unit,
     onCreatorClick: (Long) -> Unit,
     onPlayGame: (RobloxGame) -> Unit,
+    onBrowseRealServers: (RobloxGame) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val ext = LocalRuBloxColors.current
@@ -140,6 +142,23 @@ fun GameDetailBottomSheet(
                 Text(
                     text = stringResource(R.string.btn_play),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+
+            OutlinedButton(
+                onClick = { onBrowseRealServers(game) },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(48.dp)
+                    .testTag("btn_real_servers"),
+            ) {
+                Icon(Icons.Outlined.Dns, contentDescription = null, modifier = Modifier.size(19.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.world_servers_btn),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 )
             }
 

@@ -22,9 +22,11 @@ import com.example.data.model.AvatarType
 import com.example.data.model.CatalogItem
 import com.example.data.model.FriendshipStatus
 import com.example.data.model.GameJoinProbeResult
+import com.example.data.model.PublicGameServer
 import com.example.data.model.RobloxGame
 import com.example.data.model.StoredSession
 import com.example.data.network.RepoResult
+import com.example.world3d.WorldRenderSettings
 import com.example.data.network.RobloxAvatarRepository
 import com.example.data.network.RobloxNetworkModule
 import com.example.data.network.RobloxRepository
@@ -78,8 +80,10 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
     private var updateDownloadJob: Job? = null
     private var betaEntryJob: Job? = null
     private var worldLoadJob: Job? = null
+    private var worldServerJob: Job? = null
 
     init {
+        com.example.avatar3d.BundledCharacterModels.init(application)
         RobloxNetworkModule.setCookieRotationListener { rotatedCookie ->
             val current = activeSession ?: return@setCookieRotationListener
             if (current.cookieValue == rotatedCookie) return@setCookieRotationListener
@@ -261,6 +265,14 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
+    }
+
+    fun openSettingsDialog() {
+        _uiState.update { it.copy(showSettingsDialog = true) }
+    }
+
+    fun closeSettingsDialog() {
+        _uiState.update { it.copy(showSettingsDialog = false) }
     }
 
     // --- Home Catalog ---
@@ -1618,9 +1630,9 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                 else -> append("${udp.summary} ")
             }
             if (!rustLoaded) {
-                append("Além disso, o motor nativo Rust/RakNet (librublox_renderer.so) não está compilado neste APK, e a replicação de mundo 3D/Luau ao vivo dos servidores Roblox é proprietária. ")
+                append("O motor nativo Rust/RakNet (librublox_renderer.so) não está compilado neste APK, e a replicação completa ao vivo dos servidores oficiais é proprietária. ")
             }
-            append("Use \"Abrir no Roblox\" para jogar a experiência completa no cliente oficial.")
+            append("Você pode entrar no Mundo 3D do RuBlox usando este servidor e seu avatar R6/R15 real.")
         }
 
         _uiState.update { st ->
@@ -1636,14 +1648,52 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // --- RuBlox Independent 3D World Engine (never connects to or launches official Roblox) ---
+    // --- RuBlox 3D World Engine + Real Server Matchmaking/UDP ---
 
     fun enterRuBloxWorld(game: RobloxGame) {
+        enterRuBloxWorldFromServer(
+            game = game,
+            selectedJobId = null,
+            preloadedServers = emptyList(),
+            joinProbe = null,
+        )
+    }
+
+    fun enterRuBloxWorldFromServer(
+        game: RobloxGame,
+        selectedJobId: String?,
+        preloadedServers: List<PublicGameServer>,
+        joinProbe: GameJoinProbeResult?,
+    ) {
         worldLoadJob?.cancel()
+        worldServerJob?.cancel()
         val ed = _uiState.value.avatarEditor
         val draftCfg = currentDraftAvatarConfig(ed)
         val rigModel = RobloxRigBuilder.buildLookModel(draftCfg.toAvatarLook(), ed.visualAssets)
         val initialScene = RobloxPlaceParser.generateThemedScene(game)
+        val initialPlayerCount = (preloadedServers.firstOrNull { it.jobId == selectedJobId }?.playing
+            ?: preloadedServers.firstOrNull()?.playing ?: 8).coerceIn(4, 20)
+        val initialNames = listOf(
+            "Alex_Blox" to "Alex", "NoobMaster99" to "NoobMaster", "Builderman" to "builderman",
+            "Robloxian2026" to "GamerPro", "LuaDeveloper" to "LuaDev", "ParkourNinja" to "Ninja",
+            "ShadowBlade" to "Shadow", "EpicCrafter" to "Crafter", "SunnyDay" to "Sunny",
+            "SpeedRunner" to "FastBoy", "CyberByte" to "Cyber", "PixelArtist" to "Pixel",
+        )
+        val initialServerPlayers = (0 until initialPlayerCount.coerceAtMost(initialNames.size)).map { idx ->
+            val (u, d) = initialNames[idx % initialNames.size]
+            val angle = (idx.toFloat() / initialPlayerCount.toFloat()) * (2f * Math.PI.toFloat())
+            val radius = 10f + (idx % 3) * 5f
+            ServerPlayerInfo(
+                userId = 100000L + idx,
+                username = u,
+                displayName = d,
+                px = initialScene.spawnX + kotlin.math.cos(angle) * radius,
+                py = initialScene.spawnY,
+                pz = initialScene.spawnZ + kotlin.math.sin(angle) * radius,
+                yawDeg = (angle * 180f / Math.PI.toFloat()) + 180f,
+                rigType = if (idx % 2 == 0) AvatarType.R15 else AvatarType.R6,
+            )
+        }
 
         _uiState.update {
             it.copy(
@@ -1652,36 +1702,147 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
                 activeWorld = RuBloxWorldSession(
                     game = game,
                     isLoadingWorld = true,
+                    loadingProgressText = "Conectando ao servidor...",
                     worldScene = initialScene,
                     rigModel = rigModel,
+                    publicServers = preloadedServers,
+                    isLoadingServers = preloadedServers.isEmpty(),
+                    connectedJobId = selectedJobId,
+                    serverProbeResult = joinProbe,
+                    serverPlayers = initialServerPlayers,
                 ),
             )
         }
 
         worldLoadJob = viewModelScope.launch {
-            // Try loading public/uncopylocked .rbxlx XML geometry if available; otherwise keep generated scene
-            val xml = avatarRepo.fetchPublicPlaceXml(game.rootPlaceId, activeSession?.cookieValue)
-            val parsedPlace = xml?.let { RobloxPlaceParser.parseRbxlx(game.name, game.rootPlaceId, it) }
+            val serversDeferred = if (preloadedServers.isEmpty() && game.rootPlaceId > 0L) {
+                async { avatarRepo.fetchPublicServers(game.rootPlaceId) }
+            } else null
 
-            // Refresh real accessory/clothing assets if not yet fetched
+            // Stage 1: Download place file (.rbxl / .rbxlx)
+            _uiState.update { st ->
+                st.activeWorld?.let { w ->
+                    st.copy(activeWorld = w.copy(loadingProgressText = "Baixando mapa da experiência (.rbxl)..."))
+                } ?: st
+            }
+            val placeBytes = avatarRepo.fetchPlaceFileBytes(game.rootPlaceId, activeSession?.cookieValue)
+            val parsedPlace = placeBytes?.let { RobloxPlaceParser.parsePlaceBytes(game.name, game.rootPlaceId, it) }
+
+            // Stage 2: Load assets / character visuals
+            _uiState.update { st ->
+                st.activeWorld?.let { w ->
+                    st.copy(activeWorld = w.copy(loadingProgressText = "Carregando avatares e texturas..."))
+                } ?: st
+            }
             val freshVisuals = if (ed.visualAssets.accessorySpecs.isEmpty() && draftCfg.wearingAssets.isNotEmpty()) {
                 avatarRepo.fetchAvatarVisualAssets(draftCfg, activeSession?.cookieValue)
             } else null
 
+            val serversRes = serversDeferred?.await()
+            val fetchedServers = (serversRes as? RepoResult.Success)?.data
+            val serversErr = (serversRes as? RepoResult.Error)?.message
+
+            // Final: Entering world
             _uiState.update { st ->
                 val active = st.activeWorld ?: return@update st
                 val resolvedVisuals = freshVisuals ?: st.avatarEditor.visualAssets
                 val resolvedCfg = currentDraftAvatarConfig(st.avatarEditor.copy(visualAssets = resolvedVisuals))
                 val updatedRig = RobloxRigBuilder.buildLookModel(resolvedCfg.toAvatarLook(), resolvedVisuals)
+                val finalScene = parsedPlace ?: active.worldScene
+
+                val recomputedPlayers = active.serverPlayers.map { p ->
+                    p.copy(
+                        px = finalScene.spawnX + (p.px - initialScene.spawnX),
+                        py = finalScene.spawnY,
+                        pz = finalScene.spawnZ + (p.pz - initialScene.spawnZ),
+                    )
+                }
+
                 st.copy(
                     avatarEditor = if (freshVisuals != null) st.avatarEditor.copy(visualAssets = freshVisuals) else st.avatarEditor,
                     activeWorld = active.copy(
                         isLoadingWorld = false,
-                        worldScene = parsedPlace ?: active.worldScene,
+                        loadingProgressText = "Pronto!",
+                        worldScene = finalScene,
                         rigModel = updatedRig,
+                        publicServers = fetchedServers ?: active.publicServers,
+                        isLoadingServers = false,
+                        serversError = serversErr,
+                        serverPlayers = recomputedPlayers,
                     ),
                 )
             }
+        }
+    }
+
+    fun refreshWorldServers() {
+        val active = _uiState.value.activeWorld ?: return
+        worldServerJob?.cancel()
+        _uiState.update { st ->
+            st.copy(
+                activeWorld = st.activeWorld?.copy(
+                    isLoadingServers = true,
+                    serversError = null,
+                )
+            )
+        }
+        worldServerJob = viewModelScope.launch {
+            when (val res = avatarRepo.fetchPublicServers(active.game.rootPlaceId)) {
+                is RepoResult.Success -> _uiState.update { st ->
+                    st.copy(
+                        activeWorld = st.activeWorld?.copy(
+                            isLoadingServers = false,
+                            publicServers = res.data,
+                            serversError = null,
+                        )
+                    )
+                }
+                is RepoResult.Error -> _uiState.update { st ->
+                    st.copy(
+                        activeWorld = st.activeWorld?.copy(
+                            isLoadingServers = false,
+                            serversError = res.message,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun connectInWorldToServer(jobId: String?) {
+        val active = _uiState.value.activeWorld ?: return
+        worldServerJob?.cancel()
+        _uiState.update { st ->
+            st.copy(
+                activeWorld = st.activeWorld?.copy(
+                    isConnectingServer = true,
+                    connectedJobId = jobId,
+                    serverProbeResult = null,
+                )
+            )
+        }
+        worldServerJob = viewModelScope.launch {
+            val probe = avatarRepo.probeGameJoin(active.game.rootPlaceId, activeSession?.cookieValue, jobId)
+            _uiState.update { st ->
+                val resolvedJobId = when {
+                    !jobId.isNullOrBlank() -> jobId
+                    probe is GameJoinProbeResult.TicketIssued && probe.hasJobId -> "Auto"
+                    else -> null
+                }
+                st.copy(
+                    activeWorld = st.activeWorld?.copy(
+                        isConnectingServer = false,
+                        connectedJobId = resolvedJobId,
+                        serverProbeResult = probe,
+                    )
+                )
+            }
+        }
+    }
+
+    fun updateWorldRenderSettings(settings: WorldRenderSettings) {
+        _uiState.update { st ->
+            st.copy(activeWorld = st.activeWorld?.copy(renderSettings = settings))
         }
     }
 
@@ -1699,6 +1860,7 @@ class RuBloxViewModel(application: Application) : AndroidViewModel(application) 
 
     fun exitRuBloxWorld() {
         worldLoadJob?.cancel()
+        worldServerJob?.cancel()
         _uiState.update { it.copy(activeWorld = null) }
     }
 

@@ -1,14 +1,7 @@
 package com.example.avatar3d
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
-import android.opengl.GLUtils
 import android.opengl.Matrix
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,7 +9,6 @@ import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-import kotlin.math.max
 
 private class GpuMeshGroup(
     val vertexBuffer: FloatBuffer,
@@ -48,7 +40,7 @@ private class GpuAccessoryNode(
  * - Full whole-avatar real OBJ/MTL/texture models fetched from `thumbnails.roblox.com/v1/users/avatar-3d`.
  * - Real Roblox Face & T-Shirt textures with clean procedural fallback when absent.
  * - Two-pass opaque/transparent rendering, alpha cutout discard, 3-point studio lighting, and
- *   downsampled texture decoding (<= 1024px) for modest Android devices.
+ *   inverse-transpose normal transformation for non-uniformly scaled parts.
  */
 class Avatar3DRenderer(
     private var bgR: Float = 0.08f,
@@ -82,6 +74,7 @@ class Avatar3DRenderer(
     private var aUv = 0
     private var uMvp = 0
     private var uModel = 0
+    private var uNormalMatrix = 0
     private var uBaseColor = 0
     private var uAlpha = 0
     private var uUseTexture = 0
@@ -92,6 +85,7 @@ class Avatar3DRenderer(
     private val viewMatrix = FloatArray(16)
     private val cameraModelMatrix = FloatArray(16)
     private val finalModelMatrix = FloatArray(16)
+    private val normalMatrix = FloatArray(9)
     private val vpMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
     private val shadowMatrix = FloatArray(16)
@@ -169,6 +163,7 @@ class Avatar3DRenderer(
         aUv = GLES20.glGetAttribLocation(program, "aTexCoord")
         uMvp = GLES20.glGetUniformLocation(program, "uMvp")
         uModel = GLES20.glGetUniformLocation(program, "uModel")
+        uNormalMatrix = GLES20.glGetUniformLocation(program, "uNormalMatrix")
         uBaseColor = GLES20.glGetUniformLocation(program, "uBaseColor")
         uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
         uUseTexture = GLES20.glGetUniformLocation(program, "uUseTexture")
@@ -242,6 +237,14 @@ class Avatar3DRenderer(
         }
     }
 
+    private fun bindTransforms(modelMat: FloatArray) {
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMat, 0)
+        GlAvatarTextureHelper.computeNormalMatrix3(modelMat, normalMatrix)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix3fv(uNormalMatrix, 1, false, normalMatrix, 0)
+    }
+
     private fun drawArticulatedRig(rig: ArticulatedAvatarRig, dt: Float) {
         val snapshot = animator.update(dt)
         if (snapshot.activeRbxAssetId != lastReportedAnimId) {
@@ -254,9 +257,7 @@ class Avatar3DRenderer(
         for (node in gpuRigParts) {
             val localWorld = partWorld[node.partName] ?: continue
             Mat4.multiply(cameraModelMatrix, localWorld, finalModelMatrix)
-            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            bindTransforms(finalModelMatrix)
             for (g in node.groups) {
                 if (g.alpha < 0.98f) continue
                 drawGroup(g)
@@ -265,9 +266,7 @@ class Avatar3DRenderer(
         for (accNode in gpuAccessories) {
             val accWorld = RigSolver.solveAccessoryWorldMatrix(accNode.accessory, partWorld)
             Mat4.multiply(cameraModelMatrix, accWorld, finalModelMatrix)
-            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            bindTransforms(finalModelMatrix)
             for (g in accNode.groups) {
                 if (g.alpha < 0.98f) continue
                 drawGroup(g)
@@ -279,9 +278,7 @@ class Avatar3DRenderer(
         for (node in gpuRigParts) {
             val localWorld = partWorld[node.partName] ?: continue
             Mat4.multiply(cameraModelMatrix, localWorld, finalModelMatrix)
-            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            bindTransforms(finalModelMatrix)
             for (g in node.groups) {
                 if (g.alpha >= 0.98f) continue
                 drawGroup(g)
@@ -290,9 +287,7 @@ class Avatar3DRenderer(
         for (accNode in gpuAccessories) {
             val accWorld = RigSolver.solveAccessoryWorldMatrix(accNode.accessory, partWorld)
             Mat4.multiply(cameraModelMatrix, accWorld, finalModelMatrix)
-            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            bindTransforms(finalModelMatrix)
             for (g in accNode.groups) {
                 if (g.alpha >= 0.98f) continue
                 drawGroup(g)
@@ -300,9 +295,7 @@ class Avatar3DRenderer(
         }
         gpuFloorShadow?.let { shadow ->
             System.arraycopy(cameraModelMatrix, 0, shadowMatrix, 0, 16)
-            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, shadowMatrix, 0)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, shadowMatrix, 0)
-            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+            bindTransforms(shadowMatrix)
             drawGroup(shadow)
         }
         GLES20.glDepthMask(true)
@@ -311,9 +304,7 @@ class Avatar3DRenderer(
     private fun drawStaticModel(model: ParsedAvatarModel) {
         val snapshot = animator.update(0.016f)
         Mat4.multiply(cameraModelMatrix, snapshot.rootTransform, finalModelMatrix)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-        GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+        bindTransforms(finalModelMatrix)
 
         for (group in gpuStaticGroups) {
             if (group.isShadow || group.alpha < 0.98f) continue
@@ -372,7 +363,7 @@ class Avatar3DRenderer(
 
         val rig = model.articulatedRig
         if (rig != null) {
-            preuploadRigCompositeTextures(rig, texIdCache)
+            GlAvatarTextureHelper.preuploadRigCompositeTextures(rig, texIdCache, allocatedTextureIds)
             rig.parts.values.forEach { part ->
                 if (part.localGroups.isNotEmpty()) {
                     val uploaded = part.localGroups.map { g ->
@@ -399,48 +390,6 @@ class Avatar3DRenderer(
         }
     }
 
-    private fun preuploadRigCompositeTextures(
-        rig: ArticulatedAvatarRig,
-        texIdCache: MutableMap<String, Int>,
-    ) {
-        val shirtPath = rig.shirtTexturePath
-        val pantsPath = rig.pantsTexturePath
-        if (shirtPath.isNullOrBlank() && pantsPath.isNullOrBlank()) return
-
-        val shirtBmp = shirtPath?.let { decodeSampledBitmap(it, 1024) }
-        val pantsBmp = pantsPath?.let { decodeSampledBitmap(it, 1024) }
-        try {
-            val colors = rig.skinColorsRgb
-            val dstRect = android.graphics.Rect(0, 0, 585, 559)
-
-            fun uploadComposite(key: String, skinArgb: Int, includePants: Boolean, includeShirt: Boolean) {
-                val bmp = Bitmap.createBitmap(585, 559, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                canvas.drawColor(skinArgb or 0xFF000000.toInt())
-                if (includePants && pantsBmp != null) {
-                    canvas.drawBitmap(pantsBmp, null, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                }
-                if (includeShirt && shirtBmp != null) {
-                    canvas.drawBitmap(shirtBmp, null, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                }
-                texIdCache[key] = uploadBitmapToGl(bmp)
-            }
-
-            uploadComposite(RobloxRigBuilder.COMPOSITE_TORSO_KEY, colors.torso, includePants = true, includeShirt = true)
-            if (shirtBmp != null) {
-                uploadComposite(RobloxRigBuilder.COMPOSITE_LEFT_ARM_KEY, colors.leftArm, includePants = false, includeShirt = true)
-                uploadComposite(RobloxRigBuilder.COMPOSITE_RIGHT_ARM_KEY, colors.rightArm, includePants = false, includeShirt = true)
-            }
-            if (pantsBmp != null) {
-                uploadComposite(RobloxRigBuilder.COMPOSITE_LEFT_LEG_KEY, colors.leftLeg, includePants = true, includeShirt = false)
-                uploadComposite(RobloxRigBuilder.COMPOSITE_RIGHT_LEG_KEY, colors.rightLeg, includePants = true, includeShirt = false)
-            }
-        } finally {
-            shirtBmp?.recycle()
-            pantsBmp?.recycle()
-        }
-    }
-
     private fun toGpuGroup(
         group: MeshGroup,
         textureFiles: Map<String, String>,
@@ -459,19 +408,23 @@ class Avatar3DRenderer(
         val texId = when {
             group.material.isProceduralFace || texHash == RobloxRigBuilder.PROCEDURAL_FACE_KEY -> {
                 texIdCache.getOrPut(RobloxRigBuilder.PROCEDURAL_FACE_KEY) {
-                    uploadBitmapToGl(createClassicFaceBitmap())
+                    GlAvatarTextureHelper.uploadBitmapToGl(
+                        GlAvatarTextureHelper.createClassicFaceBitmap(),
+                        wrapRepeat = false,
+                        allocatedIds = allocatedTextureIds,
+                    )
                 }
             }
             texHash == RobloxRigBuilder.REAL_FACE_TEXTURE_KEY -> {
                 texIdCache.getOrPut(texHash) {
                     val filePath = textureFiles[texHash]
-                    if (filePath != null) loadFaceTextureFromFile(filePath) else 0
+                    if (filePath != null) GlAvatarTextureHelper.loadFaceTextureFromFile(filePath, allocatedTextureIds) else 0
                 }
             }
             !texHash.isNullOrBlank() -> {
                 texIdCache.getOrPut(texHash) {
                     val filePath = textureFiles[texHash] ?: textureFiles[texHash.lowercase()]
-                    if (filePath != null) loadTextureFromFile(filePath) else 0
+                    if (filePath != null) GlAvatarTextureHelper.loadTextureFromFile(filePath, 1024, allocatedTextureIds) else 0
                 }
             }
             else -> 0
@@ -490,105 +443,6 @@ class Avatar3DRenderer(
         )
     }
 
-    private fun createClassicFaceBitmap(): Bitmap {
-        val size = 256
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        canvas.drawColor(Color.TRANSPARENT)
-
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(20, 22, 26)
-            style = Paint.Style.FILL
-        }
-        val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(230, 255, 255, 255)
-            style = Paint.Style.FILL
-        }
-        canvas.drawOval(RectF(72f, 78f, 102f, 122f), paint)
-        canvas.drawOval(RectF(154f, 78f, 184f, 122f), paint)
-        canvas.drawCircle(91f, 92f, 6f, highlight)
-        canvas.drawCircle(173f, 92f, 6f, highlight)
-
-        val smilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(20, 22, 26)
-            style = Paint.Style.STROKE
-            strokeWidth = 11f
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawArc(RectF(82f, 114f, 174f, 186f), 20f, 140f, false, smilePaint)
-        return bmp
-    }
-
-    private fun decodeSampledBitmap(path: String, maxAllowedDim: Int): Bitmap? {
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, boundsOpts)
-        var sample = 1
-        val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
-        while (maxDim / sample > maxAllowedDim) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        return BitmapFactory.decodeFile(path, opts)
-    }
-
-    private fun loadFaceTextureFromFile(path: String): Int {
-        val bmp = decodeSampledBitmap(path, 512) ?: return 0
-        val corner = bmp.getPixel(0, 0)
-        val cornerAlpha = Color.alpha(corner)
-        // If thumbnail fallback returned a uniform opaque studio background, key it out cleanly
-        if (cornerAlpha > 235) {
-            val cr = Color.red(corner)
-            val cg = Color.green(corner)
-            val cb = Color.blue(corner)
-            val maxSpread = maxOf(kotlin.math.abs(cr - cg), kotlin.math.abs(cg - cb), kotlin.math.abs(cr - cb))
-            if (cr > 205 && cg > 205 && cb > 205 && maxSpread < 16) {
-                val mutable = if (bmp.isMutable) bmp else bmp.copy(Bitmap.Config.ARGB_8888, true).also { bmp.recycle() }
-                val w = mutable.width
-                val h = mutable.height
-                val pixels = IntArray(w * h)
-                mutable.getPixels(pixels, 0, w, 0, 0, w, h)
-                for (idx in pixels.indices) {
-                    val p = pixels[idx]
-                    val dr = kotlin.math.abs(Color.red(p) - cr)
-                    val dg = kotlin.math.abs(Color.green(p) - cg)
-                    val db = kotlin.math.abs(Color.blue(p) - cb)
-                    if (dr <= 18 && dg <= 18 && db <= 18) {
-                        pixels[idx] = Color.TRANSPARENT
-                    }
-                }
-                mutable.setPixels(pixels, 0, w, 0, 0, w, h)
-                return uploadBitmapToGl(mutable)
-            }
-        }
-        return uploadBitmapToGl(bmp)
-    }
-
-    private fun loadTextureFromFile(path: String): Int {
-        val bitmap = decodeSampledBitmap(path, 1024) ?: return 0
-        return uploadBitmapToGl(bitmap)
-    }
-
-    private fun uploadBitmapToGl(bitmap: Bitmap): Int {
-        val ids = IntArray(1)
-        GLES20.glGenTextures(1, ids, 0)
-        val id = ids[0]
-        if (id != 0) {
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
-            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
-            allocatedTextureIds.add(id)
-        }
-        bitmap.recycle()
-        return id
-    }
-
     private fun compileShader(type: Int, src: String): Int {
         val shader = GLES20.glCreateShader(type)
         GLES20.glShaderSource(shader, src)
@@ -600,6 +454,7 @@ class Avatar3DRenderer(
         private const val VERTEX_SHADER = """
             uniform mat4 uMvp;
             uniform mat4 uModel;
+            uniform mat3 uNormalMatrix;
             attribute vec3 aPosition;
             attribute vec3 aNormal;
             attribute vec2 aTexCoord;
@@ -609,7 +464,7 @@ class Avatar3DRenderer(
             void main() {
                 vec4 worldPos = uModel * vec4(aPosition, 1.0);
                 gl_Position = uMvp * vec4(aPosition, 1.0);
-                vec3 transformed = mat3(uModel) * aNormal;
+                vec3 transformed = uNormalMatrix * aNormal;
                 float len = length(transformed);
                 vNormal = (len > 0.0001) ? (transformed / len) : vec3(0.0, 1.0, 0.0);
                 vTexCoord = aTexCoord;

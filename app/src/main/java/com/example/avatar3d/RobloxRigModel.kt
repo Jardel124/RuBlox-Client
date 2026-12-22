@@ -319,6 +319,12 @@ data class ArticulatedAvatarRig(
     val bodyPartNames: Set<String>
         get() = parts.values.filter { it.isBodyPart }.map { it.name }.toSet()
 
+    val rootPart: RigPartNode?
+        get() = parts[ROOT_PART_NAME]
+
+    val hasRootPart: Boolean
+        get() = parts.containsKey(ROOT_PART_NAME)
+
     val jointsByName: Map<String, Motor6DJoint>
         get() = joints.associateBy { it.name }
 

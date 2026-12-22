@@ -153,6 +153,17 @@ data class RbxJointPose(
 
     fun toMatrix(): FloatArray = Mat4.fromTranslationQuat(tx, ty, tz, quat)
 
+    /**
+     * Converts a raw Roblox Studio Pose (`-Z` forward) into our rig's `+Z` forward space
+     * by applying an exact 180° rotation around the Y-axis:
+     * q' = (-x, y, -z, w), tx' = -tx, ty' = ty, tz' = -tz.
+     */
+    fun robloxFrontToRigFront(): RbxJointPose = copy(
+        quat = Quat(-quat.x, quat.y, -quat.z, quat.w).normalized(),
+        tx = -tx,
+        tz = -tz,
+    )
+
     companion object {
         fun fromEuler(
             jointName: String,
@@ -320,7 +331,9 @@ object KeyframeSequenceParser {
      */
     fun mapPosePartNameToJoint(posePartName: String, rigType: AvatarType): String? {
         val clean = posePartName.trim()
-        if (clean.equals("HumanoidRootPart", ignoreCase = true)) return null
+        if (clean.equals("HumanoidRootPart", ignoreCase = true)) {
+            return if (rigType == AvatarType.R6) "RootJoint" else "Root"
+        }
         if (rigType == AvatarType.R6) {
             return when (clean) {
                 "Torso", "RootJoint" -> "RootJoint"
@@ -377,6 +390,22 @@ object KeyframeSequenceParser {
         return RbxAssetUri.parse(raw)
     }
 
+    fun extractTargetAnimationIdFromBytes(bytes: ByteArray): RbxAssetUri? = when {
+        RobloxAssetXmlParser.isRobloxXml(bytes) -> extractTargetAnimationIdFromXml(String(bytes, Charsets.UTF_8))
+        RobloxRbxmBinaryParser.isBinaryRbxm(bytes) -> RobloxRbxmBinaryParser.extractTargetAnimationId(bytes)
+        else -> null
+    }
+
+    fun parseBytes(
+        bytes: ByteArray,
+        rbxAssetId: String? = null,
+        rigTypeHint: AvatarType? = null,
+    ): RbxKeyframeSequence? = when {
+        RobloxAssetXmlParser.isRobloxXml(bytes) -> parseKeyframeSequenceXml(String(bytes, Charsets.UTF_8), rbxAssetId, rigTypeHint)
+        RobloxRbxmBinaryParser.isBinaryRbxm(bytes) -> RobloxRbxmBinaryParser.parseKeyframeSequence(bytes, rbxAssetId, rigTypeHint)
+        else -> null
+    }
+
     fun parseKeyframeSequenceXml(
         xml: String,
         rbxAssetId: String? = null,
@@ -424,7 +453,7 @@ object KeyframeSequenceParser {
                         val dirToken = getPropertyText(pProps, "EasingDirection")?.toIntOrNull() ?: 0
                         val cf = parseCFrame(pProps)
 
-                        if (poseName.equals("LowerTorso", ignoreCase = true) || poseName.equals("Torso", ignoreCase = true)) {
+                        if (poseName.equals("HumanoidRootPart", ignoreCase = true) || poseName.equals("LowerTorso", ignoreCase = true) || poseName.equals("Torso", ignoreCase = true)) {
                             rootOffsetY = cf.ty
                         }
                         val jointName = mapPosePartNameToJoint(poseName, detectedRig)
@@ -438,7 +467,7 @@ object KeyframeSequenceParser {
                                 weight = weight,
                                 easingStyle = RobloxEasingStyle.fromToken(styleToken),
                                 easingDirection = RobloxEasingDirection.fromToken(dirToken),
-                            )
+                            ).robloxFrontToRigFront()
                         }
                         walkPoses(poseElem)
                     }
@@ -589,6 +618,8 @@ object RobloxOfficialAnimations {
     const val R15_WAVE_ID = "rbxassetid://507770239"
     const val R15_DANCE_ID = "rbxassetid://507771019"
     const val R15_CHEER_ID = "rbxassetid://507776043"
+    const val R15_POINT_ID = "rbxassetid://507770453"
+    const val R15_LAUGH_ID = "rbxassetid://507770818"
 
     // Official Roblox R6 default Animate script IDs
     const val R6_IDLE_ID = "rbxassetid://180435571"
@@ -598,6 +629,8 @@ object RobloxOfficialAnimations {
     const val R6_WAVE_ID = "rbxassetid://128777973"
     const val R6_DANCE_ID = "rbxassetid://182435998"
     const val R6_CHEER_ID = "rbxassetid://129423030"
+    const val R6_POINT_ID = "rbxassetid://128853357"
+    const val R6_LAUGH_ID = "rbxassetid://129423131"
 
     fun officialIdForState(rigType: AvatarType, state: AnimationState): String =
         if (rigType == AvatarType.R6) {
@@ -623,12 +656,16 @@ object RobloxOfficialAnimations {
                 OfficialAnimPreset(R6_WAVE_ID, "Acenar", AnimationPriority.ACTION, false),
                 OfficialAnimPreset(R6_DANCE_ID, "Dançar", AnimationPriority.ACTION, true),
                 OfficialAnimPreset(R6_CHEER_ID, "Torcer", AnimationPriority.ACTION, false),
+                OfficialAnimPreset(R6_POINT_ID, "Apontar", AnimationPriority.ACTION, false),
+                OfficialAnimPreset(R6_LAUGH_ID, "Rir", AnimationPriority.ACTION, false),
             )
         } else {
             listOf(
                 OfficialAnimPreset(R15_WAVE_ID, "Acenar", AnimationPriority.ACTION, false),
                 OfficialAnimPreset(R15_DANCE_ID, "Dançar", AnimationPriority.ACTION, true),
                 OfficialAnimPreset(R15_CHEER_ID, "Torcer", AnimationPriority.ACTION, false),
+                OfficialAnimPreset(R15_POINT_ID, "Apontar", AnimationPriority.ACTION, false),
+                OfficialAnimPreset(R15_LAUGH_ID, "Rir", AnimationPriority.ACTION, false),
             )
         }
 
@@ -647,6 +684,8 @@ object RobloxOfficialAnimations {
             R15_WAVE_ID, R6_WAVE_ID -> waveSequence(rigType, parsed.canonicalUri)
             R15_DANCE_ID, R6_DANCE_ID -> danceSequence(rigType, parsed.canonicalUri)
             R15_CHEER_ID, R6_CHEER_ID -> cheerSequence(rigType, parsed.canonicalUri)
+            R15_POINT_ID, R6_POINT_ID -> pointSequence(rigType, parsed.canonicalUri)
+            R15_LAUGH_ID, R6_LAUGH_ID -> laughSequence(rigType, parsed.canonicalUri)
             else -> null
         }
     }
@@ -942,6 +981,140 @@ object RobloxOfficialAnimations {
                     "LeftShoulder" to RbxJointPose.fromEuler("LeftShoulder", rx = deg(0f), rz = deg(-6f)),
                     "RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(0f), rz = deg(6f)),
                 ), rootOffsetY = 0f),
+            ),
+        )
+    }
+
+    private fun pointSequence(rigType: AvatarType, uri: String): RbxKeyframeSequence {
+        if (rigType == AvatarType.R6) {
+            return RbxKeyframeSequence(
+                name = "R6_Point",
+                rbxAssetId = uri,
+                rigType = AvatarType.R6,
+                priority = AnimationPriority.ACTION,
+                looped = false,
+                duration = 1.4f,
+                keyframes = listOf(
+                    RbxKeyframe(0.0f, mapOf("Right Shoulder" to RbxJointPose.fromEuler("Right Shoulder", rx = deg(20f)))),
+                    RbxKeyframe(0.32f, mapOf(
+                        "RootJoint" to RbxJointPose.fromEuler("RootJoint", ry = deg(10f)),
+                        "Neck" to RbxJointPose.fromEuler("Neck", ry = deg(-8f)),
+                        "Right Shoulder" to RbxJointPose.fromEuler("Right Shoulder", rx = deg(-88f), rz = deg(8f)),
+                    )),
+                    RbxKeyframe(1.05f, mapOf(
+                        "RootJoint" to RbxJointPose.fromEuler("RootJoint", ry = deg(10f)),
+                        "Neck" to RbxJointPose.fromEuler("Neck", ry = deg(-8f)),
+                        "Right Shoulder" to RbxJointPose.fromEuler("Right Shoulder", rx = deg(-88f), rz = deg(8f)),
+                    )),
+                    RbxKeyframe(1.4f, mapOf("Right Shoulder" to RbxJointPose.fromEuler("Right Shoulder", rx = deg(0f)))),
+                ),
+            )
+        }
+        return RbxKeyframeSequence(
+            name = "R15_Point",
+            rbxAssetId = uri,
+            rigType = AvatarType.R15,
+            priority = AnimationPriority.ACTION,
+            looped = false,
+            duration = 1.45f,
+            keyframes = listOf(
+                RbxKeyframe(0.0f, mapOf("RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(-18f)))),
+                RbxKeyframe(0.32f, mapOf(
+                    "Waist" to RbxJointPose.fromEuler("Waist", ry = deg(12f)),
+                    "Neck" to RbxJointPose.fromEuler("Neck", ry = deg(-10f)),
+                    "RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(-86f), rz = deg(6f)),
+                    "RightElbow" to RbxJointPose.fromEuler("RightElbow", rx = deg(-6f)),
+                )),
+                RbxKeyframe(1.08f, mapOf(
+                    "Waist" to RbxJointPose.fromEuler("Waist", ry = deg(12f)),
+                    "Neck" to RbxJointPose.fromEuler("Neck", ry = deg(-10f)),
+                    "RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(-86f), rz = deg(6f)),
+                    "RightElbow" to RbxJointPose.fromEuler("RightElbow", rx = deg(-6f)),
+                )),
+                RbxKeyframe(1.45f, mapOf("RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(0f)))),
+            ),
+        )
+    }
+
+    private fun laughSequence(rigType: AvatarType, uri: String): RbxKeyframeSequence {
+        if (rigType == AvatarType.R6) {
+            return RbxKeyframeSequence(
+                name = "R6_Laugh",
+                rbxAssetId = uri,
+                rigType = AvatarType.R6,
+                priority = AnimationPriority.ACTION,
+                looped = false,
+                duration = 1.6f,
+                keyframes = listOf(
+                    RbxKeyframe(0.0f, mapOf(
+                        "RootJoint" to RbxJointPose.fromEuler("RootJoint", rx = deg(10f)),
+                        "Neck" to RbxJointPose.fromEuler("Neck", rx = deg(-12f)),
+                        "Left Shoulder" to RbxJointPose.fromEuler("Left Shoulder", rx = deg(-32f), rz = deg(18f)),
+                        "Right Shoulder" to RbxJointPose.fromEuler("Right Shoulder", rx = deg(-32f), rz = deg(-18f)),
+                    )),
+                    RbxKeyframe(0.35f, mapOf(
+                        "RootJoint" to RbxJointPose.fromEuler("RootJoint", rx = deg(18f)),
+                        "Neck" to RbxJointPose.fromEuler("Neck", rx = deg(-18f)),
+                        "Left Shoulder" to RbxJointPose.fromEuler("Left Shoulder", rx = deg(-42f), rz = deg(22f)),
+                        "Right Shoulder" to RbxJointPose.fromEuler("Right Shoulder", rx = deg(-42f), rz = deg(-22f)),
+                    ), rootOffsetY = 0.06f),
+                    RbxKeyframe(0.70f, mapOf(
+                        "RootJoint" to RbxJointPose.fromEuler("RootJoint", rx = deg(8f)),
+                        "Neck" to RbxJointPose.fromEuler("Neck", rx = deg(-10f)),
+                        "Left Shoulder" to RbxJointPose.fromEuler("Left Shoulder", rx = deg(-28f), rz = deg(16f)),
+                        "Right Shoulder" to RbxJointPose.fromEuler("Right Shoulder", rx = deg(-28f), rz = deg(-16f)),
+                    )),
+                    RbxKeyframe(1.05f, mapOf(
+                        "RootJoint" to RbxJointPose.fromEuler("RootJoint", rx = deg(18f)),
+                        "Neck" to RbxJointPose.fromEuler("Neck", rx = deg(-18f)),
+                        "Left Shoulder" to RbxJointPose.fromEuler("Left Shoulder", rx = deg(-40f), rz = deg(22f)),
+                        "Right Shoulder" to RbxJointPose.fromEuler("Right Shoulder", rx = deg(-40f), rz = deg(-22f)),
+                    ), rootOffsetY = 0.06f),
+                    RbxKeyframe(1.6f, mapOf("RootJoint" to RbxJointPose.fromEuler("RootJoint"))),
+                ),
+            )
+        }
+        return RbxKeyframeSequence(
+            name = "R15_Laugh",
+            rbxAssetId = uri,
+            rigType = AvatarType.R15,
+            priority = AnimationPriority.ACTION,
+            looped = false,
+            duration = 1.6f,
+            keyframes = listOf(
+                RbxKeyframe(0.0f, mapOf(
+                    "Waist" to RbxJointPose.fromEuler("Waist", rx = deg(12f)),
+                    "Neck" to RbxJointPose.fromEuler("Neck", rx = deg(-14f)),
+                    "LeftShoulder" to RbxJointPose.fromEuler("LeftShoulder", rx = deg(-36f), rz = deg(14f)),
+                    "LeftElbow" to RbxJointPose.fromEuler("LeftElbow", rx = deg(-46f)),
+                    "RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(-36f), rz = deg(-14f)),
+                    "RightElbow" to RbxJointPose.fromEuler("RightElbow", rx = deg(-46f)),
+                )),
+                RbxKeyframe(0.38f, mapOf(
+                    "Waist" to RbxJointPose.fromEuler("Waist", rx = deg(20f)),
+                    "Neck" to RbxJointPose.fromEuler("Neck", rx = deg(-20f)),
+                    "LeftShoulder" to RbxJointPose.fromEuler("LeftShoulder", rx = deg(-44f), rz = deg(16f)),
+                    "LeftElbow" to RbxJointPose.fromEuler("LeftElbow", rx = deg(-56f)),
+                    "RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(-44f), rz = deg(-16f)),
+                    "RightElbow" to RbxJointPose.fromEuler("RightElbow", rx = deg(-56f)),
+                ), rootOffsetY = 0.07f),
+                RbxKeyframe(0.76f, mapOf(
+                    "Waist" to RbxJointPose.fromEuler("Waist", rx = deg(10f)),
+                    "Neck" to RbxJointPose.fromEuler("Neck", rx = deg(-12f)),
+                    "LeftShoulder" to RbxJointPose.fromEuler("LeftShoulder", rx = deg(-32f), rz = deg(14f)),
+                    "LeftElbow" to RbxJointPose.fromEuler("LeftElbow", rx = deg(-42f)),
+                    "RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(-32f), rz = deg(-14f)),
+                    "RightElbow" to RbxJointPose.fromEuler("RightElbow", rx = deg(-42f)),
+                )),
+                RbxKeyframe(1.14f, mapOf(
+                    "Waist" to RbxJointPose.fromEuler("Waist", rx = deg(20f)),
+                    "Neck" to RbxJointPose.fromEuler("Neck", rx = deg(-20f)),
+                    "LeftShoulder" to RbxJointPose.fromEuler("LeftShoulder", rx = deg(-44f), rz = deg(16f)),
+                    "LeftElbow" to RbxJointPose.fromEuler("LeftElbow", rx = deg(-56f)),
+                    "RightShoulder" to RbxJointPose.fromEuler("RightShoulder", rx = deg(-44f), rz = deg(-16f)),
+                    "RightElbow" to RbxJointPose.fromEuler("RightElbow", rx = deg(-56f)),
+                ), rootOffsetY = 0.07f),
+                RbxKeyframe(1.6f, mapOf("Waist" to RbxJointPose.fromEuler("Waist"))),
             ),
         )
     }

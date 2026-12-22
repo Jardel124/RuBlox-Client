@@ -212,9 +212,36 @@
     <string name="animator_rbx_dialog_body">Informe um ID ou URI rbxassetid:// (KeyframeSequence ou Animation do Roblox) para reproduzir no Animator.</string>
     <string name="animator_rbx_apply">Reproduzir</string>
 
-    <!-- RuBlox 3D World Renderer -->
+    <!-- RuBlox 3D World Renderer & ESC Menu -->
     <string name="world_loading_scene">Carregando cenário 3D…</string>
     <string name="world_respawn">Respawn</string>
     <string name="world_jump">Pular</string>
     <string name="world_exit">Sair da experiência</string>
+    <string name="world_resume">Retomar</string>
+    <string name="world_esc_tab_game">Jogo</string>
+    <string name="world_esc_tab_avatar">Avatar</string>
+    <string name="world_esc_tab_servers">Servidores</string>
+    <string name="world_esc_tab_settings">Config.</string>
+    <string name="world_servers_btn">Servidores reais</string>
+    <string name="world_enter_from_server">Entrar no Mundo 3D (RuBlox)</string>
+    <string name="world_auto_matchmaking">Matchmaking automático</string>
+    <string name="world_refresh_servers">Atualizar servidores</string>
+    <string name="world_menu_cd">Menu da experiência</string>
+    <string name="world_esc_local_mode">Modo Local</string>
+    <string name="world_esc_connected_prefix">Conectado</string>
+    <string name="world_esc_connecting">Conectando ao servidor…</string>
+    <string name="world_esc_rig_title">Tipo de Rig do Avatar</string>
+    <string name="world_esc_emotes_title">Emotes &amp; Animator (rbxassetid://)</string>
+    <string name="world_esc_rbx_label">ID ou URI rbxassetid://</string>
+    <string name="world_esc_servers_empty">Nenhum servidor público encontrado agora.</string>
+    <string name="world_esc_connect_btn">Conectar</string>
+    <string name="world_esc_connected_btn">Ativo</string>
+    <string name="world_esc_fov_label">Campo de visão (FOV)</string>
+    <string name="world_esc_sens_label">Sensibilidade da câmera</string>
+    <string name="world_esc_dist_label">Distância da câmera</string>
+    <string name="world_esc_studs_label">Textura de Studs</string>
+    <string name="world_esc_shadows_label">Sombra de contato</string>
+    <string name="world_esc_accessories_label">Acessórios 3D</string>
+    <string name="world_esc_sky_label">Iluminação do céu</string>
+    <string name="world_esc_open_servers">Trocar ou conectar a servidor</string>
 </resources>

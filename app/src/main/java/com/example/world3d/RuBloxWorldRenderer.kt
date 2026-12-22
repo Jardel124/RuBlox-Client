@@ -1,18 +1,15 @@
 package com.example.world3d
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
-import android.opengl.GLUtils
 import android.opengl.Matrix
 import com.example.avatar3d.ArticulatedAvatarRig
 import com.example.avatar3d.AttachedAccessoryNode
+import com.example.avatar3d.GlAvatarTextureHelper
 import com.example.avatar3d.Mat4
 import com.example.avatar3d.MeshGroup
 import com.example.avatar3d.ParsedAvatarModel
@@ -27,9 +24,27 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.sin
+
+enum class WorldSkyPreset(val label: String) {
+    AUTO("Padrão"),
+    DAY("Dia Claro"),
+    SUNSET("Pôr do Sol"),
+    NIGHT("Noite"),
+}
+
+data class WorldRenderSettings(
+    val cameraFov: Float = 56f,
+    val cameraSensitivity: Float = 1.0f,
+    val cameraDistance: Float = 15.5f,
+    val showStuds: Boolean = true,
+    val showShadows: Boolean = true,
+    val showAccessories: Boolean = true,
+    val skyPreset: WorldSkyPreset = WorldSkyPreset.AUTO,
+    val graphicsQuality: Int = 8,
+)
 
 private class WorldGpuGroup(
     val vertexBuffer: FloatBuffer,
@@ -89,14 +104,16 @@ class RuBloxWorldRenderer(
     private val pendingScene = AtomicReference<WorldSceneData?>(initialScene)
     private val pendingModel = AtomicReference<ParsedAvatarModel?>(initialAvatar)
     private val pendingEmote = AtomicReference<Pair<Int, RbxKeyframeSequence?>?>(null)
+    private val pendingSettings = AtomicReference<WorldRenderSettings?>(null)
 
     private val engine = RuBloxWorldEngine(
         initialScene = initialScene,
         initialRigType = initialAvatar.articulatedRig?.rigType ?: com.example.data.model.AvatarType.R15,
-        initialRigFloorY = initialAvatar.articulatedRig?.floorY ?: -3.02f,
+        initialRigFloorY = initialAvatar.articulatedRig?.floorY ?: -3.00f,
     )
 
     private var activeScene: WorldSceneData = initialScene
+    private var activeSettings: WorldRenderSettings = WorldRenderSettings()
     private var activeModel: ParsedAvatarModel? = null
     private var activeRig: ArticulatedAvatarRig? = null
     private var gpuRigParts = mutableListOf<WorldGpuPartNode>()
@@ -113,20 +130,25 @@ class RuBloxWorldRenderer(
     private var aUv = 0
     private var uMvp = 0
     private var uModel = 0
+    private var uNormalMatrix = 0
     private var uBaseColor = 0
     private var uAlpha = 0
     private var uUseTexture = 0
     private var uTexture = 0
     private var uUnlit = 0
+    private var uFogColor = 0
 
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
     private val vpMatrix = FloatArray(16)
     private val worldAvatarMatrix = FloatArray(16)
     private val finalModelMatrix = FloatArray(16)
+    private val normalMatrix = FloatArray(9)
     private val mvpMatrix = FloatArray(16)
     private val shadowMatrix = FloatArray(16)
 
+    private var surfaceWidth = 1
+    private var surfaceHeight = 1
     private var lastFrameMs = 0L
     private var lastHudReportMs = 0L
 
@@ -148,6 +170,10 @@ class RuBloxWorldRenderer(
 
     fun triggerEmote(seq: RbxKeyframeSequence?, token: Int) {
         pendingEmote.set(token to seq)
+    }
+
+    fun updateRenderSettings(settings: WorldRenderSettings) {
+        pendingSettings.set(settings)
     }
 
     fun releaseResources() {
@@ -187,11 +213,13 @@ class RuBloxWorldRenderer(
         aUv = GLES20.glGetAttribLocation(program, "aTexCoord")
         uMvp = GLES20.glGetUniformLocation(program, "uMvp")
         uModel = GLES20.glGetUniformLocation(program, "uModel")
+        uNormalMatrix = GLES20.glGetUniformLocation(program, "uNormalMatrix")
         uBaseColor = GLES20.glGetUniformLocation(program, "uBaseColor")
         uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
         uUseTexture = GLES20.glGetUniformLocation(program, "uUseTexture")
         uTexture = GLES20.glGetUniformLocation(program, "uTexture")
         uUnlit = GLES20.glGetUniformLocation(program, "uUnlit")
+        uFogColor = GLES20.glGetUniformLocation(program, "uFogColor")
 
         studTextureId = uploadStudTexture()
         lastFrameMs = System.currentTimeMillis()
@@ -200,9 +228,15 @@ class RuBloxWorldRenderer(
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        GLES20.glViewport(0, 0, width, height)
-        val ratio = width.toFloat() / height.coerceAtLeast(1).toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 56f, ratio, 0.4f, 340f)
+        surfaceWidth = width.coerceAtLeast(1)
+        surfaceHeight = height.coerceAtLeast(1)
+        GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        updateProjectionMatrix()
+    }
+
+    private fun updateProjectionMatrix() {
+        val ratio = surfaceWidth.toFloat() / surfaceHeight.toFloat()
+        Matrix.perspectiveM(projMatrix, 0, activeSettings.cameraFov.coerceIn(40f, 85f), ratio, 0.4f, 360f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -210,6 +244,13 @@ class RuBloxWorldRenderer(
         val dt = ((now - lastFrameMs).coerceIn(1L, 50L)) / 1000f
         lastFrameMs = now
 
+        pendingSettings.getAndSet(null)?.let { newSettings ->
+            val fovChanged = abs(newSettings.cameraFov - activeSettings.cameraFov) > 0.1f
+            val distChanged = abs(newSettings.cameraDistance - activeSettings.cameraDistance) > 0.05f
+            activeSettings = newSettings
+            if (fovChanged) updateProjectionMatrix()
+            if (distChanged) cameraDistance = newSettings.cameraDistance
+        }
         pendingScene.getAndSet(null)?.let { newScene ->
             activeScene = newScene
             engine.setScene(newScene)
@@ -240,7 +281,12 @@ class RuBloxWorldRenderer(
             onHudUpdate?.invoke(step.activeState.displayName, step.activeRbxAssetId, step.isGrounded)
         }
 
-        val sky = activeScene.skyBottomArgb
+        val sky = when (activeSettings.skyPreset) {
+            WorldSkyPreset.AUTO -> activeScene.skyBottomArgb
+            WorldSkyPreset.DAY -> 0xFF8EC5FC.toInt()
+            WorldSkyPreset.SUNSET -> 0xFFE88D67.toInt()
+            WorldSkyPreset.NIGHT -> 0xFF10192D.toInt()
+        }
         val sr = ((sky shr 16) and 0xFF) / 255f
         val sg = ((sky shr 8) and 0xFF) / 255f
         val sb = (sky and 0xFF) / 255f
@@ -261,6 +307,7 @@ class RuBloxWorldRenderer(
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         GLES20.glUseProgram(program)
+        GLES20.glUniform3f(uFogColor, sr, sg, sb)
 
         // 1. Draw Opaque World Parts
         for (block in gpuWorldBlocks) {
@@ -281,56 +328,52 @@ class RuBloxWorldRenderer(
             for (node in gpuRigParts) {
                 val localWorld = partWorld[node.partName] ?: continue
                 Mat4.multiply(worldAvatarMatrix, localWorld, finalModelMatrix)
-                Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-                GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-                GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+                bindTransforms(finalModelMatrix)
                 for (g in node.groups) {
                     if (g.alpha < 0.98f) continue
                     drawAvatarGroup(g)
                 }
             }
-            for (accNode in gpuAccessories) {
-                val accWorld = RigSolver.solveAccessoryWorldMatrix(accNode.accessory, partWorld)
-                Mat4.multiply(worldAvatarMatrix, accWorld, finalModelMatrix)
-                Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-                GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-                GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
-                for (g in accNode.groups) {
-                    if (g.alpha < 0.98f) continue
-                    drawAvatarGroup(g)
+            if (activeSettings.showAccessories) {
+                for (accNode in gpuAccessories) {
+                    val accWorld = RigSolver.solveAccessoryWorldMatrix(accNode.accessory, partWorld)
+                    Mat4.multiply(worldAvatarMatrix, accWorld, finalModelMatrix)
+                    bindTransforms(finalModelMatrix)
+                    for (g in accNode.groups) {
+                        if (g.alpha < 0.98f) continue
+                        drawAvatarGroup(g)
+                    }
                 }
             }
 
             // Transparent pass: shadow disc + translucent parts/blocks
             GLES20.glDepthMask(false)
-            gpuShadowDisc?.let { sh ->
-                Matrix.setIdentityM(shadowMatrix, 0)
-                Matrix.translateM(shadowMatrix, 0, step.avatarX, step.shadowFloorY + 0.03f, step.avatarZ)
-                Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, shadowMatrix, 0)
-                GLES20.glUniformMatrix4fv(uModel, 1, false, shadowMatrix, 0)
-                GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
-                drawAvatarGroup(sh)
+            if (activeSettings.showShadows) {
+                gpuShadowDisc?.let { sh ->
+                    Matrix.setIdentityM(shadowMatrix, 0)
+                    Matrix.translateM(shadowMatrix, 0, step.avatarX, step.shadowFloorY + 0.03f, step.avatarZ)
+                    bindTransforms(shadowMatrix)
+                    drawAvatarGroup(sh)
+                }
             }
             for (node in gpuRigParts) {
                 val localWorld = partWorld[node.partName] ?: continue
                 Mat4.multiply(worldAvatarMatrix, localWorld, finalModelMatrix)
-                Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-                GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-                GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+                bindTransforms(finalModelMatrix)
                 for (g in node.groups) {
                     if (g.alpha >= 0.98f) continue
                     drawAvatarGroup(g)
                 }
             }
-            for (accNode in gpuAccessories) {
-                val accWorld = RigSolver.solveAccessoryWorldMatrix(accNode.accessory, partWorld)
-                Mat4.multiply(worldAvatarMatrix, accWorld, finalModelMatrix)
-                Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, finalModelMatrix, 0)
-                GLES20.glUniformMatrix4fv(uModel, 1, false, finalModelMatrix, 0)
-                GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
-                for (g in accNode.groups) {
-                    if (g.alpha >= 0.98f) continue
-                    drawAvatarGroup(g)
+            if (activeSettings.showAccessories) {
+                for (accNode in gpuAccessories) {
+                    val accWorld = RigSolver.solveAccessoryWorldMatrix(accNode.accessory, partWorld)
+                    Mat4.multiply(worldAvatarMatrix, accWorld, finalModelMatrix)
+                    bindTransforms(finalModelMatrix)
+                    for (g in accNode.groups) {
+                        if (g.alpha >= 0.98f) continue
+                        drawAvatarGroup(g)
+                    }
                 }
             }
             for (block in gpuWorldBlocks) {
@@ -341,12 +384,18 @@ class RuBloxWorldRenderer(
         }
     }
 
+    private fun bindTransforms(modelMat: FloatArray) {
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMat, 0)
+        GlAvatarTextureHelper.computeNormalMatrix3(modelMat, normalMatrix)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix3fv(uNormalMatrix, 1, false, normalMatrix, 0)
+    }
+
     private fun drawWorldBlock(block: WorldGpuBlock) {
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glCullFace(GLES20.GL_BACK)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, block.modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, block.modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+        bindTransforms(block.modelMatrix)
 
         val stride = 8 * 4
         block.vertexBuffer.position(0)
@@ -365,7 +414,7 @@ class RuBloxWorldRenderer(
         GLES20.glUniform1f(uAlpha, block.alpha)
         GLES20.glUniform1i(uUnlit, 0)
 
-        if (block.textureId > 0) {
+        if (block.textureId > 0 && activeSettings.showStuds) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, block.textureId)
             GLES20.glUniform1i(uTexture, 0)
@@ -458,7 +507,7 @@ class RuBloxWorldRenderer(
 
         val rig = model.articulatedRig ?: return
         val texIdCache = mutableMapOf<String, Int>()
-        preuploadRigCompositeTextures(rig, texIdCache)
+        GlAvatarTextureHelper.preuploadRigCompositeTextures(rig, texIdCache, avatarTextureIds)
 
         rig.parts.values.forEach { part ->
             if (part.localGroups.isNotEmpty()) {
@@ -492,48 +541,6 @@ class RuBloxWorldRenderer(
         gpuShadowDisc = WorldGpuGroup(shadowBuf, 6, 0f, 0f, 0f, 0.34f, 0, isShadow = true, isDoubleSided = true)
     }
 
-    private fun preuploadRigCompositeTextures(
-        rig: ArticulatedAvatarRig,
-        texIdCache: MutableMap<String, Int>,
-    ) {
-        val shirtPath = rig.shirtTexturePath
-        val pantsPath = rig.pantsTexturePath
-        if (shirtPath.isNullOrBlank() && pantsPath.isNullOrBlank()) return
-
-        val shirtBmp = shirtPath?.let { decodeSampledBitmap(it, 1024) }
-        val pantsBmp = pantsPath?.let { decodeSampledBitmap(it, 1024) }
-        try {
-            val colors = rig.skinColorsRgb
-            val dstRect = Rect(0, 0, 585, 559)
-
-            fun uploadComposite(key: String, skinArgb: Int, includePants: Boolean, includeShirt: Boolean) {
-                val bmp = Bitmap.createBitmap(585, 559, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                canvas.drawColor(skinArgb or 0xFF000000.toInt())
-                if (includePants && pantsBmp != null) {
-                    canvas.drawBitmap(pantsBmp, null, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                }
-                if (includeShirt && shirtBmp != null) {
-                    canvas.drawBitmap(shirtBmp, null, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                }
-                texIdCache[key] = uploadBitmapToGl(bmp, wrapRepeat = false, trackAsAvatar = true)
-            }
-
-            uploadComposite(RobloxRigBuilder.COMPOSITE_TORSO_KEY, colors.torso, includePants = true, includeShirt = true)
-            if (shirtBmp != null) {
-                uploadComposite(RobloxRigBuilder.COMPOSITE_LEFT_ARM_KEY, colors.leftArm, includePants = false, includeShirt = true)
-                uploadComposite(RobloxRigBuilder.COMPOSITE_RIGHT_ARM_KEY, colors.rightArm, includePants = false, includeShirt = true)
-            }
-            if (pantsBmp != null) {
-                uploadComposite(RobloxRigBuilder.COMPOSITE_LEFT_LEG_KEY, colors.leftLeg, includePants = true, includeShirt = false)
-                uploadComposite(RobloxRigBuilder.COMPOSITE_RIGHT_LEG_KEY, colors.rightLeg, includePants = true, includeShirt = false)
-            }
-        } finally {
-            shirtBmp?.recycle()
-            pantsBmp?.recycle()
-        }
-    }
-
     private fun toGpuGroup(
         group: MeshGroup,
         textureFiles: Map<String, String>,
@@ -549,25 +556,23 @@ class RuBloxWorldRenderer(
         val texId = when {
             group.material.isProceduralFace || texHash == RobloxRigBuilder.PROCEDURAL_FACE_KEY -> {
                 texIdCache.getOrPut(RobloxRigBuilder.PROCEDURAL_FACE_KEY) {
-                    uploadBitmapToGl(createClassicFaceBitmap(), wrapRepeat = false, trackAsAvatar = true)
+                    GlAvatarTextureHelper.uploadBitmapToGl(
+                        GlAvatarTextureHelper.createClassicFaceBitmap(),
+                        wrapRepeat = false,
+                        allocatedIds = avatarTextureIds,
+                    )
                 }
             }
             texHash == RobloxRigBuilder.REAL_FACE_TEXTURE_KEY -> {
                 texIdCache.getOrPut(texHash) {
                     val filePath = textureFiles[texHash]
-                    if (filePath != null) {
-                        val bmp = decodeSampledBitmap(filePath, 512)
-                        if (bmp != null) uploadBitmapToGl(bmp, wrapRepeat = false, trackAsAvatar = true) else 0
-                    } else 0
+                    if (filePath != null) GlAvatarTextureHelper.loadFaceTextureFromFile(filePath, avatarTextureIds) else 0
                 }
             }
             !texHash.isNullOrBlank() -> {
                 texIdCache.getOrPut(texHash) {
                     val filePath = textureFiles[texHash] ?: textureFiles[texHash.lowercase()]
-                    if (filePath != null) {
-                        val bmp = decodeSampledBitmap(filePath, 1024)
-                        if (bmp != null) uploadBitmapToGl(bmp, wrapRepeat = false, trackAsAvatar = true) else 0
-                    } else 0
+                    if (filePath != null) GlAvatarTextureHelper.loadTextureFromFile(filePath, 1024, avatarTextureIds) else 0
                 }
             }
             else -> 0
@@ -608,61 +613,7 @@ class RuBloxWorldRenderer(
         canvas.drawRect(0f, 0f, sz.toFloat(), sz.toFloat(), border)
         canvas.drawCircle(sz / 2f, sz / 2f, 18f, fill)
         canvas.drawCircle(sz / 2f, sz / 2f, 18f, ring)
-        return uploadBitmapToGl(bmp, wrapRepeat = true, trackAsAvatar = false)
-    }
-
-    private fun createClassicFaceBitmap(): Bitmap {
-        val bmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        canvas.drawColor(Color.TRANSPARENT)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 22, 26) }
-        val h = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(230, 255, 255, 255) }
-        canvas.drawOval(RectF(72f, 78f, 102f, 122f), p)
-        canvas.drawOval(RectF(154f, 78f, 184f, 122f), p)
-        canvas.drawCircle(91f, 92f, 6f, h)
-        canvas.drawCircle(173f, 92f, 6f, h)
-        val smile = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(20, 22, 26)
-            style = Paint.Style.STROKE
-            strokeWidth = 11f
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawArc(RectF(82f, 114f, 174f, 186f), 20f, 140f, false, smile)
-        return bmp
-    }
-
-    private fun decodeSampledBitmap(path: String, maxAllowedDim: Int): Bitmap? {
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, boundsOpts)
-        var sample = 1
-        val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
-        while (maxDim / sample > maxAllowedDim) sample *= 2
-        return BitmapFactory.decodeFile(
-            path,
-            BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            },
-        )
-    }
-
-    private fun uploadBitmapToGl(bitmap: Bitmap, wrapRepeat: Boolean, trackAsAvatar: Boolean): Int {
-        val ids = IntArray(1)
-        GLES20.glGenTextures(1, ids, 0)
-        val id = ids[0]
-        if (id != 0) {
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-            val wrap = if (wrapRepeat) GLES20.GL_REPEAT else GLES20.GL_CLAMP_TO_EDGE
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, wrap)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, wrap)
-            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
-            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
-            if (trackAsAvatar) avatarTextureIds.add(id)
-        }
-        bitmap.recycle()
-        return id
+        return GlAvatarTextureHelper.uploadBitmapToGl(bmp, wrapRepeat = true, allocatedIds = null)
     }
 
     private fun buildStuddedBoxVertices(sx: Float, sy: Float, sz: Float, studScale: Float): FloatArray {
@@ -718,14 +669,18 @@ class RuBloxWorldRenderer(
         private const val VERTEX_SHADER = """
             uniform mat4 uMvp;
             uniform mat4 uModel;
+            uniform mat3 uNormalMatrix;
             attribute vec3 aPosition;
             attribute vec3 aNormal;
             attribute vec2 aTexCoord;
             varying vec3 vNormal;
             varying vec2 vTexCoord;
+            varying float vViewDist;
             void main() {
-                gl_Position = uMvp * vec4(aPosition, 1.0);
-                vec3 transformed = mat3(uModel) * aNormal;
+                vec4 clipPos = uMvp * vec4(aPosition, 1.0);
+                gl_Position = clipPos;
+                vViewDist = clipPos.w;
+                vec3 transformed = uNormalMatrix * aNormal;
                 float len = length(transformed);
                 vNormal = (len > 0.0001) ? (transformed / len) : vec3(0.0, 1.0, 0.0);
                 vTexCoord = aTexCoord;
@@ -739,8 +694,10 @@ class RuBloxWorldRenderer(
             uniform int uUseTexture;
             uniform int uUnlit;
             uniform sampler2D uTexture;
+            uniform vec3 uFogColor;
             varying vec3 vNormal;
             varying vec2 vTexCoord;
+            varying float vViewDist;
             void main() {
                 if (uUnlit == 1) {
                     float d = length(vTexCoord - vec2(0.5, 0.5)) * 2.0;
@@ -760,7 +717,10 @@ class RuBloxWorldRenderer(
                 float diffFill = max(dot(n, fillDir), 0.0) * 0.28;
                 float hemi = 0.42 + 0.16 * n.y;
                 float shade = clamp(hemi + diffSun * 0.55 + diffFill, 0.28, 1.12);
-                gl_FragColor = vec4(albedo * shade, outAlpha);
+                vec3 litColor = albedo * shade;
+                float fogFactor = clamp((vViewDist - 75.0) / 170.0, 0.0, 0.85);
+                vec3 finalColor = mix(litColor, uFogColor, fogFactor);
+                gl_FragColor = vec4(finalColor, outAlpha);
             }
         """
     }
