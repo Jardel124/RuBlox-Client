@@ -136,6 +136,3 @@ keytool -genkeypair -v -keystore debug.keystore \
 ```
 
 O arquivo gerado ficará em `app/build/outputs/apk/debug/app-debug.apk`.
-
-### Build automático no GitHub Actions
-Este repositório inclui `.github/workflows/android-release.yml`, que compila automaticamente o APK na nuvem e publica/atualiza a Release `v0.0.1.2` com o arquivo anexado sempre que houver push na branch principal, criação de tag `v*` ou execução manual na aba **Actions**.
